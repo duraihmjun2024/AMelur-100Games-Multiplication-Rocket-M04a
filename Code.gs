@@ -1,0 +1,542 @@
+// ======================================================
+// PART-1: Google Apps Script Backend (Code.gs)
+// Multiplication Rocket — 4 Levels x 5 Tables x 3 Trials (1 Submit/Level)
+// Time Limits: L1 = 3m, L2 = 6m, L3 = 9m, L4 = 10m (Total = 28m)
+// Target Sheet: 1f6qlGbqOWVrcieRk4bhW7FwRR6uHipWjrAaZ_THFfWo
+// ======================================================
+
+const SPREADSHEET_ID    = '1f6qlGbqOWVrcieRk4bhW7FwRR6uHipWjrAaZ_THFfWo';
+const SHEET_OTP         = 'OTP_Logs';
+const SHEET_SCORES      = 'Game_Scores';
+const SHEET_LEVELS      = 'Level_Scores';
+
+const OTP_TTL_MS        = 10 * 60 * 1000; // 10 min to enter OTP
+const SESSION_TTL_MS    = 60 * 60 * 1000; // 60 min outer OTP session window
+const MAX_LEVELS        = 4;
+const TABLES_PER_LEVEL  = 5;
+const TRIALS_PER_LEVEL  = 3;
+const MAX_TRIALS        = MAX_LEVELS * TRIALS_PER_LEVEL; // 12 trials total
+
+const LEVEL_TIME_LIMITS_SEC = {
+  1: 3 * 60,   // 180s
+  2: 6 * 60,   // 360s
+  3: 9 * 60,   // 540s
+  4: 10 * 60   // 600s
+};
+
+const LEVEL_TABLE_RANGES = {
+  1: { startTable: 1,  endTable: 5,  label: 'Tables 1–5'   },
+  2: { startTable: 6,  endTable: 10, label: 'Tables 6–10'  },
+  3: { startTable: 11, endTable: 15, label: 'Tables 11–15' },
+  4: { startTable: 16, endTable: 20, label: 'Tables 16–20' }
+};
+
+const OTP_HEADERS = [
+  'Timestamp', 'Name', 'Email', 'OTP', 'OtpExpiresAt',
+  'Status', 'MailStatus', 'SessionToken', 'SessionExpiresAt', 'TrialsCompleted'
+];
+
+const TRIAL_HEADERS = [
+  'Timestamp', 'Name', 'Email', 'SessionToken', 'Level', 'Trial',
+  'TableNum', 'ScorePct', 'UsedTime', 'SessionStatus'
+];
+
+const LEVEL_HEADERS = [
+  'Timestamp', 'Name', 'Email', 'SessionToken', 'Level', 'TableRange',
+  'TrialsInLevel', 'ScorePct', 'TotalUsedTime', 'TimeLimit', 'Submitted', 'Status'
+];
+
+function doPost(e) {
+  try {
+    const data = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    const action = String(data.action || '').trim();
+
+    if (action === 'send_otp')        return jsonResponse_(handleSendOtp_(data));
+    if (action === 'verify_otp')      return jsonResponse_(handleVerifyOtp_(data));
+    if (action === 'check_session')   return jsonResponse_(handleCheckSession_(data));
+    if (action === 'get_status')      return jsonResponse_(handleGetStatus_(data));
+    if (action === 'save_trial')      return jsonResponse_(handleSaveTrial_(data));
+    if (action === 'submit_level')    return jsonResponse_(handleSubmitLevel_(data));
+
+    return jsonResponse_({ ok: false, message: 'Unknown action: ' + action });
+  } catch (err) {
+    return jsonResponse_({ ok: false, message: 'Server error: ' + err.message });
+  }
+}
+
+function doGet(e) {
+  const action = (e && e.parameter && e.parameter.action) || '';
+  if (action === 'health') {
+    return jsonResponse_({
+      ok: true,
+      app: 'Multiplication Rocket API',
+      levels: MAX_LEVELS,
+      tablesPerLevel: TABLES_PER_LEVEL,
+      trialsPerLevel: TRIALS_PER_LEVEL,
+      levelTimeLimitsSec: LEVEL_TIME_LIMITS_SEC
+    });
+  }
+  return jsonResponse_({ ok: true, message: 'Multiplication Rocket 4-Level API is running.' });
+}
+
+function getOrCreateSheet_(name, headers) {
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  let sheet = ss.getSheetByName(name);
+  if (!sheet) {
+    sheet = ss.insertSheet(name);
+    sheet.appendRow(headers);
+  }
+  return sheet;
+}
+
+function normalizeEmail_(email) {
+  return String(email || '').trim().toLowerCase();
+}
+
+function isValidEmail_(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+function normalizeLevel_(val) {
+  const n = Number(val);
+  return (n >= 1 && n <= MAX_LEVELS) ? n : 0;
+}
+
+function getLevelLimitSec_(levelNum) {
+  return LEVEL_TIME_LIMITS_SEC[levelNum] || (3 * 60);
+}
+
+function handleSendOtp_(data) {
+  const name  = String(data.name || '').trim();
+  const email = normalizeEmail_(data.email);
+
+  if (!name || !isValidEmail_(email)) {
+    return { ok: false, message: 'Enter a valid Name and Gmail address.' };
+  }
+
+  const otp = String(Math.floor(100000 + Math.random() * 900000));
+  const now = new Date();
+  const otpExpiresAt = new Date(now.getTime() + OTP_TTL_MS);
+
+  const sheet = getOrCreateSheet_(SHEET_OTP, OTP_HEADERS);
+  const rows = sheet.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    if (normalizeEmail_(rows[i][2]) === email && String(rows[i][5]) === 'PENDING') {
+      sheet.getRange(i + 1, 6).setValue('SUPERSEDED');
+    }
+  }
+
+  try {
+    MailApp.sendEmail({
+      to: email,
+      subject: 'Multiplication Rocket — Gmail OTP (4 Levels)',
+      body: [
+        `Hello ${name},`,
+        '',
+        `Your OTP for Multiplication Rocket is: ${otp}`,
+        'Valid for 10 minutes.',
+        '',
+        'Structure: 4 Levels (5 Tables/Level, 3 Trials/Level, 1 Submit/Level)',
+        'Time Limits: Level 1 (Tables 1-5) = 3 min | Level 2 (Tables 6-10) = 6 min | Level 3 (Tables 11-15) = 9 min | Level 4 (Tables 16-20) = 10 min.',
+        '',
+        'Panchayat Union Primary School, Anjalam Melur'
+      ].join('\n')
+    });
+  } catch (err) {
+    sheet.appendRow([now, name, email, otp, otpExpiresAt, 'FAILED', 'FAILED: ' + err.message, '', '', 0]);
+    return { ok: false, message: 'Could not send email OTP: ' + err.message };
+  }
+
+  sheet.appendRow([now, name, email, otp, otpExpiresAt, 'PENDING', 'SENT', '', '', 0]);
+  return { ok: true, message: 'OTP sent to your Gmail inbox.' };
+}
+
+function handleVerifyOtp_(data) {
+  const email    = normalizeEmail_(data.email);
+  const inputOtp = String(data.otp || '').trim();
+
+  if (!isValidEmail_(email) || !inputOtp) {
+    return { ok: false, message: 'Email and OTP are required.' };
+  }
+
+  const sheet = getOrCreateSheet_(SHEET_OTP, OTP_HEADERS);
+  const rows  = sheet.getDataRange().getValues();
+  const now   = new Date();
+
+  for (let i = rows.length - 1; i >= 1; i--) {
+    const rowEmail = normalizeEmail_(rows[i][2]);
+    const rowOtp   = String(rows[i][3]).trim();
+    const expTime  = new Date(rows[i][4]);
+    const status   = String(rows[i][5]);
+
+    if (rowEmail === email && status === 'PENDING') {
+      if (isNaN(expTime.getTime()) || now > expTime) {
+        sheet.getRange(i + 1, 6).setValue('EXPIRED');
+        return { ok: false, message: 'OTP expired. Please request a new OTP.' };
+      }
+      if (rowOtp !== inputOtp) {
+        return { ok: false, message: 'Incorrect OTP. Please try again.' };
+      }
+
+      const sessionToken     = Utilities.getUuid();
+      const sessionExpiresAt = new Date(now.getTime() + SESSION_TTL_MS);
+
+      sheet.getRange(i + 1, 6).setValue('ACTIVE');
+      sheet.getRange(i + 1, 8).setValue(sessionToken);
+      sheet.getRange(i + 1, 9).setValue(sessionExpiresAt);
+      sheet.getRange(i + 1, 10).setValue(0);
+
+      const playerName = String(rows[i][1] || '');
+      const progress   = buildSessionProgress_(email, sessionToken);
+
+      return {
+        ok: true,
+        message: 'OTP verified! Ready for Multiplication Rocket.',
+        name: playerName,
+        email: rowEmail,
+        sessionToken: sessionToken,
+        expiresAt: sessionExpiresAt.getTime(),
+        remainingMs: SESSION_TTL_MS,
+        maxLevels: MAX_LEVELS,
+        tablesPerLevel: TABLES_PER_LEVEL,
+        trialsPerLevel: TRIALS_PER_LEVEL,
+        levelRanges: LEVEL_TABLE_RANGES,
+        levelTimeLimitsSec: LEVEL_TIME_LIMITS_SEC,
+        progress: progress
+      };
+    }
+  }
+
+  return { ok: false, message: 'No active OTP found for this email.' };
+}
+
+function findSessionRow_(sheet, email, token) {
+  const rows = sheet.getDataRange().getValues();
+  for (let i = rows.length - 1; i >= 1; i--) {
+    if (
+      normalizeEmail_(rows[i][2]) === email &&
+      String(rows[i][7]).trim() === token
+    ) {
+      return { rowIndex: i + 1, row: rows[i] };
+    }
+  }
+  return null;
+}
+
+function validateActiveSession_(email, token) {
+  if (!email || !token) return { ok: false, expired: true, message: 'Missing email or session token.' };
+
+  const otpSheet = getOrCreateSheet_(SHEET_OTP, OTP_HEADERS);
+  const found    = findSessionRow_(otpSheet, email, token);
+  if (!found) return { ok: false, expired: true, message: 'Session not found.' };
+
+  const expTime = new Date(found.row[8]);
+  const now     = new Date();
+  if (isNaN(expTime.getTime()) || now > expTime) {
+    otpSheet.getRange(found.rowIndex, 6).setValue('SESSION_EXPIRED');
+    return { ok: false, expired: true, remainingMs: 0, message: 'OTP session expired. Request a new OTP.' };
+  }
+
+  return {
+    ok: true,
+    expired: false,
+    otpSheet: otpSheet,
+    rowIndex: found.rowIndex,
+    row: found.row,
+    name: String(found.row[1] || ''),
+    expiresAt: expTime.getTime(),
+    remainingMs: expTime.getTime() - now.getTime()
+  };
+}
+
+function buildSessionProgress_(email, token) {
+  const scoreSheet = getOrCreateSheet_(SHEET_SCORES, TRIAL_HEADERS);
+  const levelSheet = getOrCreateSheet_(SHEET_LEVELS, LEVEL_HEADERS);
+
+  const scoreRows = scoreSheet.getDataRange().getValues();
+  const levelRows = levelSheet.getDataRange().getValues();
+
+  const levels = {};
+  for (let l = 1; l <= MAX_LEVELS; l++) {
+    const limitSec = getLevelLimitSec_(l);
+    levels[l] = {
+      level: l,
+      tableRange: LEVEL_TABLE_RANGES[l],
+      timeLimitSec: limitSec,
+      timeLimitHms: formatSecToHms_(limitSec),
+      trialsCompleted: 0,
+      usedSec: 0,
+      submitted: false,
+      status: 'PENDING'
+    };
+  }
+
+  for (let i = 1; i < scoreRows.length; i++) {
+    if (normalizeEmail_(scoreRows[i][2]) !== email) continue;
+    if (String(scoreRows[i][3]).trim() !== token) continue;
+    const lvl = normalizeLevel_(scoreRows[i][4]);
+    if (!lvl) continue;
+    levels[lvl].trialsCompleted++;
+    levels[lvl].usedSec += parseHmsToSec_(scoreRows[i][8]);
+  }
+
+  for (let i = 1; i < levelRows.length; i++) {
+    if (normalizeEmail_(levelRows[i][2]) !== email) continue;
+    if (String(levelRows[i][3]).trim() !== token) continue;
+    const lvl = normalizeLevel_(levelRows[i][4]);
+    if (!lvl) continue;
+    const submittedFlag = String(levelRows[i][10]).toUpperCase() === 'YES' || String(levelRows[i][11]).toUpperCase() === 'SUBMITTED';
+    if (submittedFlag) {
+      levels[lvl].submitted = true;
+      levels[lvl].status = 'SUBMITTED';
+    } else if (levels[lvl].trialsCompleted > 0) {
+      levels[lvl].status = 'IN_PROGRESS';
+    }
+  }
+
+  return levels;
+}
+
+function handleCheckSession_(data) {
+  const email = normalizeEmail_(data.email);
+  const token = String(data.sessionToken || '').trim();
+  const sess  = validateActiveSession_(email, token);
+  if (!sess.ok) return sess;
+
+  return {
+    ok: true,
+    expired: false,
+    name: sess.name,
+    expiresAt: sess.expiresAt,
+    remainingMs: sess.remainingMs,
+    progress: buildSessionProgress_(email, token)
+  };
+}
+
+function handleGetStatus_(data) {
+  const email = normalizeEmail_(data.email);
+  const token = String(data.sessionToken || '').trim();
+  const sess  = validateActiveSession_(email, token);
+  if (!sess.ok) return sess;
+
+  return {
+    ok: true,
+    name: sess.name,
+    remainingMs: sess.remainingMs,
+    levelRanges: LEVEL_TABLE_RANGES,
+    levelTimeLimitsSec: LEVEL_TIME_LIMITS_SEC,
+    progress: buildSessionProgress_(email, token)
+  };
+}
+
+function upsertLevelRecord_(sheet, payload) {
+  const rows = sheet.getDataRange().getValues();
+  const now  = new Date();
+
+  for (let i = rows.length - 1; i >= 1; i--) {
+    if (
+      normalizeEmail_(rows[i][2]) === payload.email &&
+      String(rows[i][3]).trim() === payload.sessionToken &&
+      Number(rows[i][4]) === payload.level
+    ) {
+      const r = i + 1;
+      sheet.getRange(r, 1).setValue(now);
+      sheet.getRange(r, 7).setValue(`${payload.trialsInLevel}/${TRIALS_PER_LEVEL}`);
+      sheet.getRange(r, 8).setValue(payload.scorePct);
+      sheet.getRange(r, 9).setValue(formatSecToHms_(payload.totalUsedSec));
+      sheet.getRange(r, 10).setValue(formatSecToHms_(getLevelLimitSec_(payload.level)));
+      sheet.getRange(r, 11).setValue(payload.submitted ? 'YES' : 'NO');
+      sheet.getRange(r, 12).setValue(payload.status);
+      return;
+    }
+  }
+
+  sheet.appendRow([
+    now,
+    payload.name,
+    payload.email,
+    payload.sessionToken,
+    payload.level,
+    LEVEL_TABLE_RANGES[payload.level].label,
+    `${payload.trialsInLevel}/${TRIALS_PER_LEVEL}`,
+    payload.scorePct,
+    formatSecToHms_(payload.totalUsedSec),
+    formatSecToHms_(getLevelLimitSec_(payload.level)),
+    payload.submitted ? 'YES' : 'NO',
+    payload.status
+  ]);
+}
+
+function handleSaveTrial_(data) {
+  const email = normalizeEmail_(data.email);
+  const token = String(data.sessionToken || '').trim();
+  const sess  = validateActiveSession_(email, token);
+  if (!sess.ok) return sess;
+
+  const levelNum = normalizeLevel_(data.level);
+  if (!levelNum) return { ok: false, message: 'Invalid level (must be 1–4).' };
+
+  const progress = buildSessionProgress_(email, token);
+  const lvlInfo  = progress[levelNum];
+
+  if (lvlInfo.submitted) {
+    return { ok: false, locked: true, message: `Level ${levelNum} is already submitted (1 submit per level).` };
+  }
+
+  if (lvlInfo.trialsCompleted >= TRIALS_PER_LEVEL) {
+    return { ok: false, message: `All 3 trials for Level ${levelNum} are already recorded. Submit Level ${levelNum}.` };
+  }
+
+  if (!data.isPerfect) {
+    return { ok: false, message: 'Trial must achieve 100% before saving.' };
+  }
+
+  const range    = LEVEL_TABLE_RANGES[levelNum];
+  const tableNum = Number(data.tableNum || 0);
+  if (tableNum < range.startTable || tableNum > range.endTable) {
+    return {
+      ok: false,
+      message: `Level ${levelNum} only allows ${range.label} (received Table ${tableNum}).`
+    };
+  }
+
+  const limitSec = getLevelLimitSec_(levelNum);
+  const usedSec  = Math.min(limitSec, Math.max(0, parseHmsToSec_(data.usedTime)));
+  const nextTrial = lvlInfo.trialsCompleted + 1;
+
+  const scoreSheet = getOrCreateSheet_(SHEET_SCORES, TRIAL_HEADERS);
+  scoreSheet.appendRow([
+    new Date(),
+    data.name || sess.name,
+    email,
+    token,
+    levelNum,
+    nextTrial,
+    tableNum,
+    100,
+    formatSecToHms_(usedSec),
+    'ACTIVE'
+  ]);
+
+  const updatedProgress = buildSessionProgress_(email, token);
+  const updatedLvl = updatedProgress[levelNum];
+
+  const levelSheet = getOrCreateSheet_(SHEET_LEVELS, LEVEL_HEADERS);
+  upsertLevelRecord_(levelSheet, {
+    name: data.name || sess.name,
+    email: email,
+    sessionToken: token,
+    level: levelNum,
+    trialsInLevel: updatedLvl.trialsCompleted,
+    scorePct: 100,
+    totalUsedSec: updatedLvl.usedSec,
+    submitted: false,
+    status: updatedLvl.trialsCompleted >= TRIALS_PER_LEVEL ? 'READY_TO_SUBMIT' : 'IN_PROGRESS'
+  });
+
+  // Update total completed trials across session in OTP_Logs
+  let totalCompleted = 0;
+  for (let l = 1; l <= MAX_LEVELS; l++) totalCompleted += updatedProgress[l].trialsCompleted;
+  sess.otpSheet.getRange(sess.rowIndex, 10).setValue(totalCompleted);
+
+  return {
+    ok: true,
+    level: levelNum,
+    trial: nextTrial,
+    trialsInLevel: updatedLvl.trialsCompleted,
+    trialsPerLevel: TRIALS_PER_LEVEL,
+    readyToSubmit: updatedLvl.trialsCompleted >= TRIALS_PER_LEVEL,
+    progress: updatedProgress,
+    message: `Level ${levelNum} — Trial ${nextTrial}/${TRIALS_PER_LEVEL} saved.`
+  };
+}
+
+function handleSubmitLevel_(data) {
+  const email = normalizeEmail_(data.email);
+  const token = String(data.sessionToken || '').trim();
+  const sess  = validateActiveSession_(email, token);
+  if (!sess.ok) return sess;
+
+  const levelNum = normalizeLevel_(data.level);
+  if (!levelNum) return { ok: false, message: 'Invalid level (must be 1–4).' };
+
+  const progress = buildSessionProgress_(email, token);
+  const lvlInfo  = progress[levelNum];
+
+  if (lvlInfo.submitted) {
+    return { ok: false, locked: true, message: `Level ${levelNum} has already been submitted.` };
+  }
+
+  if (lvlInfo.trialsCompleted < TRIALS_PER_LEVEL) {
+    return {
+      ok: false,
+      message: `Complete all ${TRIALS_PER_LEVEL} trials in Level ${levelNum} before submitting (${lvlInfo.trialsCompleted}/${TRIALS_PER_LEVEL} done).`
+    };
+  }
+
+  const limitSec = getLevelLimitSec_(levelNum);
+  const clientSec = parseHmsToSec_(data.usedTime);
+  const totalUsedSec = Math.min(limitSec, Math.max(lvlInfo.usedSec, clientSec));
+
+  const levelSheet = getOrCreateSheet_(SHEET_LEVELS, LEVEL_HEADERS);
+  upsertLevelRecord_(levelSheet, {
+    name: data.name || sess.name,
+    email: email,
+    sessionToken: token,
+    level: levelNum,
+    trialsInLevel: lvlInfo.trialsCompleted,
+    scorePct: 100,
+    totalUsedSec: totalUsedSec,
+    submitted: true,
+    status: 'SUBMITTED'
+  });
+
+  const updatedProgress = buildSessionProgress_(email, token);
+  const allSubmitted = [1, 2, 3, 4].every(l => updatedProgress[l].submitted);
+  if (allSubmitted) {
+    sess.otpSheet.getRange(sess.rowIndex, 6).setValue('COMPLETED');
+  }
+
+  return {
+    ok: true,
+    level: levelNum,
+    submitted: true,
+    allSubmitted: allSubmitted,
+    progress: updatedProgress,
+    message: allSubmitted
+      ? 'All 4 levels submitted! Great job.'
+      : `Level ${levelNum} submitted (1 submit per level enforced).`
+  };
+}
+
+function parseHmsToSec_(hms) {
+  const str = String(hms || '').trim();
+  const hmsMatch = str.match(/^(\d+)h:(\d+)m:(\d+)s$/);
+  if (hmsMatch) {
+    return Number(hmsMatch[1]) * 3600 + Number(hmsMatch[2]) * 60 + Number(hmsMatch[3]);
+  }
+  const mmssMatch = str.match(/^(\d+):(\d{2})$/);
+  if (mmssMatch) {
+    return Number(mmssMatch[1]) * 60 + Number(mmssMatch[2]);
+  }
+  const num = Number(str);
+  return isFinite(num) && num >= 0 ? Math.floor(num) : 0;
+}
+
+function formatSecToHms_(sec) {
+  const sTotal = Math.max(0, Math.floor(Number(sec) || 0));
+  const h = String(Math.floor(sTotal / 3600)).padStart(2, '0');
+  const m = String(Math.floor((sTotal % 3600) / 60)).padStart(2, '0');
+  const s = String(sTotal % 60).padStart(2, '0');
+  return `${h}h:${m}m:${s}s`;
+}
+
+function jsonResponse_(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function authorizeMail() {
+  MailApp.getRemainingDailyQuota();
+}
