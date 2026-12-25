@@ -1,0 +1,1387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Multiplication Rocket — 4 Levels (OTP)</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-light: #334155;
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.35);
+      --success: #22c55e;
+      --danger: #ef4444;
+      --warn: #f59e0b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      overflow: hidden;
+    }
+
+    .hidden { display: none !important; }
+
+    /* Shared Buttons & Inputs */
+    .icon-btn {
+      background: var(--panel-light);
+      color: var(--text);
+      border: none;
+      border-radius: 10px;
+      height: 38px;
+      padding: 0 10px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      white-space: nowrap;
+      transition: transform 0.1s ease, background 0.15s ease;
+    }
+    .icon-btn:active { transform: scale(0.95); }
+    .icon-btn.active { background: var(--accent); color: #0f172a; }
+    .icon-btn.submit-ready { background: var(--success); color: #052e16; }
+    .icon-btn.danger { background: rgba(239, 68, 68, 0.2); border: 1px solid var(--danger); color: #fecaca; }
+    .icon-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .icon-btn.listening {
+      background: rgba(239, 68, 68, 0.25);
+      border: 1px solid var(--danger);
+      color: #fecaca;
+      animation: pulseMic 1.2s infinite;
+    }
+
+    @keyframes pulseMic {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.5); }
+      50% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
+    }
+
+    /* Main Shell */
+    .app {
+      display: grid;
+      grid-template-rows: 58px 1fr;
+      height: 100vh;
+      width: 100vw;
+      padding: 8px 12px;
+      gap: 8px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--panel);
+      border-radius: 14px;
+      padding: 0 12px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      gap: 8px;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+    }
+
+    .brand-group, .stats-bar, .toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 1rem;
+      font-weight: 800;
+      color: var(--accent);
+      white-space: nowrap;
+    }
+
+    .table-select {
+      background: var(--bg);
+      color: var(--warn);
+      border: 2px solid var(--accent);
+      border-radius: 10px;
+      padding: 5px 9px;
+      font-size: 0.95rem;
+      font-weight: 800;
+      cursor: pointer;
+      outline: none;
+    }
+
+    .pill {
+      background: var(--bg);
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.88rem;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .pill span.val { color: var(--warn); font-size: 0.96rem; }
+    .pill.danger-time { border-color: var(--danger); color: #fecaca; }
+
+    /* Views */
+    .view-center {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      overflow-y: auto;
+      padding: 12px;
+    }
+
+    /* OTP Auth Card */
+    .auth-card {
+      background: var(--panel);
+      border: 2px solid rgba(255, 255, 255, 0.08);
+      border-radius: 20px;
+      padding: 22px;
+      width: 100%;
+      max-width: 460px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+    }
+    .auth-card h2 { margin: 0 0 6px; font-size: 1.3rem; color: var(--accent); }
+    .auth-sub { color: var(--muted); font-size: 0.9rem; margin: 0 0 14px; line-height: 1.4; }
+    .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+    .field label { font-size: 0.86rem; font-weight: 700; color: var(--muted); }
+    .field input {
+      user-select: text;
+      width: 100%;
+      height: 46px;
+      border-radius: 12px;
+      border: 2px solid var(--panel-light);
+      background: #0b1120;
+      color: var(--text);
+      padding: 0 14px;
+      font-size: 1rem;
+      font-weight: 600;
+      outline: none;
+    }
+    .field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+
+    .btn-primary {
+      width: 100%;
+      height: 46px;
+      border: none;
+      border-radius: 12px;
+      background: var(--accent);
+      color: #0f172a;
+      font-size: 1rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-secondary {
+      width: 100%;
+      height: 42px;
+      margin-top: 8px;
+      border: 1px solid var(--panel-light);
+      border-radius: 12px;
+      background: transparent;
+      color: var(--text);
+      font-size: 0.92rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .status-msg {
+      margin-top: 10px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      display: none;
+    }
+    .status-msg.ok { display: block; background: rgba(34, 197, 94, 0.15); border: 1px solid var(--success); color: #bbf7d0; }
+    .status-msg.err { display: block; background: rgba(239, 68, 68, 0.15); border: 1px solid var(--danger); color: #fecaca; }
+    .status-msg.info { display: block; background: rgba(56, 189, 248, 0.15); border: 1px solid var(--accent); color: #bae6fd; }
+
+    /* Lobby View */
+    .lobby-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-width: 1100px;
+      width: 100%;
+      margin: 0 auto;
+      overflow-y: auto;
+      padding-bottom: 12px;
+    }
+    .player-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      background: var(--panel);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 14px;
+      padding: 12px 16px;
+    }
+    .player-name { font-size: 1.08rem; font-weight: 800; color: var(--warn); }
+    .player-email { font-size: 0.84rem; color: var(--muted); }
+
+    .levels-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    .lvl-card {
+      background: var(--panel);
+      border: 2px solid rgba(255, 255, 255, 0.08);
+      border-radius: 18px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .lvl-card.submitted { border-color: var(--success); opacity: 0.88; }
+    .lvl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .lvl-title { font-size: 1.2rem; font-weight: 800; color: var(--accent); }
+    .badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 800;
+      background: var(--bg);
+      border: 1px solid var(--panel-light);
+      color: var(--muted);
+    }
+    .badge.progress { color: var(--warn); border-color: var(--warn); }
+    .badge.done { color: var(--success); border-color: var(--success); }
+    .lvl-meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .meta-box {
+      background: var(--bg);
+      border-radius: 12px;
+      padding: 8px;
+      text-align: center;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .meta-lbl { font-size: 0.72rem; color: var(--muted); font-weight: 700; text-transform: uppercase; }
+    .meta-val { font-size: 0.98rem; font-weight: 800; color: var(--text); margin-top: 2px; }
+    .btn-play {
+      height: 44px;
+      border: none;
+      border-radius: 12px;
+      background: var(--accent);
+      color: #0f172a;
+      font-size: 0.98rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .btn-play:disabled {
+      background: rgba(34, 197, 94, 0.25);
+      color: #bbf7d0;
+      border: 1px solid var(--success);
+      cursor: not-allowed;
+    }
+
+    /* Game Board (Single Active Column, 120% Scaled) */
+    .columns-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      max-width: 1150px;
+      width: 100%;
+      margin: 0 auto;
+      gap: 14px;
+      height: 100%;
+      min-height: 0;
+    }
+    .col-card {
+      background: var(--panel);
+      border-radius: 19px;
+      padding: 12px;
+      border: 2px solid var(--accent);
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.18);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 0;
+    }
+    .col-card.done { border-color: var(--success); box-shadow: none; }
+    .col-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      padding-bottom: 7px;
+      gap: 8px;
+    }
+    .col-title { font-size: 1.06rem; font-weight: 800; color: var(--accent); text-transform: uppercase; }
+    .sync-note { font-size: 0.88rem; color: var(--muted); font-weight: 700; }
+    .trial-badge {
+      background: var(--bg);
+      color: var(--warn);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.94rem;
+      font-weight: 800;
+    }
+    .col-body {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: 12px;
+      flex: 1;
+      min-height: 0;
+    }
+    .rows-list { display: flex; flex-direction: column; justify-content: flex-start; gap: 7px; min-height: 0; }
+    .eq-row {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      background: var(--bg);
+      border: 2px solid var(--panel-light);
+      border-radius: 14px;
+      padding: 7px 12px;
+      flex: 0 0 auto;
+    }
+    .eq-row.current { border-color: var(--accent); background: rgba(56, 189, 248, 0.12); box-shadow: 0 0 10px var(--accent-glow); }
+    .eq-row.correct { border-color: var(--success); background: rgba(34, 197, 94, 0.16); }
+    .eq-row.wrong { border-color: var(--danger); background: rgba(239, 68, 68, 0.16); animation: shake 0.25s; }
+
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-5px); }
+      75% { transform: translateX(5px); }
+    }
+
+    .eq-text {
+      font-size: clamp(1.5rem, 2vw, 1.8rem);
+      font-weight: 800;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      margin-right: 5px;
+    }
+    .inline-input {
+      width: 89px;
+      height: 55px;
+      border-radius: 10px;
+      border: 2px solid var(--panel-light);
+      background: #0b1120;
+      color: var(--warn);
+      font-size: 1.68rem;
+      font-weight: 900;
+      text-align: center;
+      outline: none;
+      font-variant-numeric: tabular-nums;
+      -moz-appearance: textfield;
+      appearance: textfield;
+    }
+    .inline-input::-webkit-outer-spin-button,
+    .inline-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    .inline-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+    .eq-row.correct .inline-input { color: var(--success); border-color: var(--success); }
+
+    .objects-panel {
+      background: #0b1120;
+      border-radius: 14px;
+      border: 1px dashed rgba(255, 255, 255, 0.15);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: flex-start;
+      gap: 5px;
+      overflow: hidden;
+    }
+    .obj-grid-wrap { display: flex; align-items: flex-end; gap: 10px; width: 100%; }
+    .obj-left-label {
+      font-size: 1.56rem; font-weight: 900; color: var(--accent);
+      min-width: 31px; text-align: right; font-variant-numeric: tabular-nums; line-height: 1;
+    }
+    .obj-rows-col { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+    .obj-top-label-row { display: flex; flex-wrap: nowrap; gap: 5px; align-items: center; margin-bottom: 3px; }
+    .obj-top-spacer { width: 21px; height: 1px; visibility: hidden; }
+    .obj-top-label {
+      font-size: 1.56rem; font-weight: 900; color: var(--accent);
+      width: 21px; display: flex; align-items: center; justify-content: center; line-height: 1;
+    }
+    .obj-row { display: flex; flex-wrap: nowrap; gap: 5px; align-items: center; }
+    .dot {
+      width: 21px; height: 21px; border-radius: 50%;
+      background: var(--dot-color, #22d3ee); box-shadow: 0 0 10px var(--dot-color, #22d3ee);
+    }
+    .obj-total {
+      font-size: 1.38rem; font-weight: 900; color: var(--warn);
+      margin-left: 10px; min-width: 34px; text-align: left; font-variant-numeric: tabular-nums;
+    }
+    .obj-label { font-size: 1.14rem; color: var(--muted); font-weight: 800; text-align: center; margin-top: 7px; }
+
+    .voice-chip {
+      background: var(--bg);
+      border-radius: 10px;
+      padding: 5px 10px;
+      font-size: 0.94rem;
+      color: #a3e635;
+      font-weight: 700;
+      min-height: 29px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    @media (max-width: 720px) {
+      .levels-grid { grid-template-columns: 1fr; }
+      html, body { overflow-y: auto; }
+      .app { height: auto; min-height: 100vh; grid-template-rows: auto 1fr; }
+      .topbar { flex-wrap: wrap; height: auto; padding: 8px; }
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+  <!-- Unified Compact Topbar -->
+  <header class="topbar">
+    <div class="brand-group">
+      <button class="icon-btn hidden" id="btnBackLobby" onclick="openLobbyView()" title="Back to Levels">⬅</button>
+      <div class="brand">🚀 <span id="uiTitle">Multiplication Rocket</span></div>
+      <select id="tableSelect" class="table-select hidden" onchange="onTableChange()"></select>
+    </div>
+
+    <div class="stats-bar hidden" id="gameStats">
+      <div class="pill" id="timerPill">⏱️ <span class="val" id="timerVal">03:00</span></div>
+      <div class="pill">🎯 <span id="lblStatus">Col 1 • T 0/3</span></div>
+    </div>
+
+    <div class="toolbar-actions">
+      <button class="icon-btn hidden" id="btnSubmitLevel" onclick="submitLevel()" disabled>📤 <span id="lblSubmit">Submit</span></button>
+      <button class="icon-btn hidden" id="micBtn" onclick="toggleContinuousMic()">🎤 <span id="micLabel">Mic Off</span></button>
+      <button class="icon-btn active hidden" id="btnHint" onclick="toggleVisuals()">👁️ <span id="lblHint">Dots</span></button>
+      <button class="icon-btn" id="btnLang" onclick="toggleLang()">தமிழ்</button>
+      <button class="icon-btn" onclick="goFullscreen()" title="Fullscreen">⛶</button>
+      <button class="icon-btn danger hidden" id="btnLogout" onclick="logoutSession()">🚪</button>
+    </div>
+  </header>
+
+  <!-- VIEW 1: OTP LOGIN -->
+  <main class="view-center" id="authView">
+    <div class="auth-card">
+      <h2 id="authHeading">Gmail OTP Login</h2>
+      <p class="auth-sub" id="authSub">4 Levels • 5 Tables per Level • 3 Trials per Level • 1 Submit per Level (3m / 6m / 9m / 10m).</p>
+
+      <div id="stepEmail">
+        <div class="field">
+          <label for="inpName" id="lblName">Student Name</label>
+          <input type="text" id="inpName" placeholder="e.g. Arun Kumar" autocomplete="name" />
+        </div>
+        <div class="field">
+          <label for="inpEmail" id="lblEmail">Gmail Address</label>
+          <input type="email" id="inpEmail" placeholder="example@gmail.com" autocomplete="email" />
+        </div>
+        <button class="btn-primary" id="btnSendOtp" onclick="sendOtp()">Send OTP</button>
+      </div>
+
+      <div id="stepOtp" class="hidden">
+        <div class="field">
+          <label for="inpOtp" id="lblOtp">Enter 6-Digit OTP</label>
+          <input type="text" id="inpOtp" inputmode="numeric" maxlength="6" placeholder="123456" />
+        </div>
+        <button class="btn-primary" id="btnVerifyOtp" onclick="verifyOtp()">Verify OTP &amp; Start</button>
+        <button class="btn-secondary" onclick="backToEmail()" id="btnChangeEmail">← Change Email / Resend OTP</button>
+      </div>
+
+      <div class="status-msg" id="authMsg"></div>
+    </div>
+  </main>
+
+  <!-- VIEW 2: 4-LEVEL LOBBY -->
+  <main class="lobby-wrap hidden" id="lobbyView">
+    <div class="player-strip">
+      <div>
+        <div class="player-name" id="pName">Student</div>
+        <div class="player-email" id="pEmail">email@gmail.com</div>
+      </div>
+      <div class="toolbar-actions">
+        <button class="icon-btn" onclick="refreshStatus()">🔄 <span id="lblRefresh">Refresh</span></button>
+      </div>
+    </div>
+    <div class="levels-grid" id="levelsGrid"></div>
+    <div class="status-msg" id="lobbyMsg"></div>
+  </main>
+
+  <!-- VIEW 3: ACTIVE GAME BOARD -->
+  <main class="columns-grid hidden" id="gameView"></main>
+</div>
+
+
+
+
+<script>
+  const API_URL = 'https://script.google.com/macros/s/AKfycbwgYpri4_sW3oT5cnbsUL1PO273siFCjY7CpYfdM2oDAQNF4CarMkFlRT_TXlnkr7E/exec';
+  const SESSION_KEY = 'mr_otp_session_v1';
+
+  const LEVEL_CONFIG = {
+    1: { level: 1, tables: [1, 2, 3, 4, 5],     range: '1–5',   timeMin: 3,  limitSec: 3 * 60 },
+    2: { level: 2, tables: [6, 7, 8, 9, 10],    range: '6–10',  timeMin: 6,  limitSec: 6 * 60 },
+    3: { level: 3, tables: [11, 12, 13, 14, 15], range: '11–15', timeMin: 9,  limitSec: 9 * 60 },
+    4: { level: 4, tables: [16, 17, 18, 19, 20], range: '16–20', timeMin: 10, limitSec: 10 * 60 }
+  };
+
+  const COLUMNS = [
+    { start: 0, end: 5 },
+    { start: 5, end: 10 },
+    { start: 10, end: 15 },
+    { start: 15, end: 20 }
+  ];
+  const ROWS_PER_COL = 6;
+  const REQUIRED_TRIALS = 3;
+
+  const neonColors = [
+    '#22d3ee', '#f472b6', '#a3e635', '#fbbf24', '#fb923c',
+    '#c084fc', '#34d399', '#f87171', '#60a5fa', '#e879f9'
+  ];
+
+  // App State
+  let lang = 'en';
+  let showDots = true;
+  let session = null;
+  let serverProgress = {};
+  let currentView = 'auth'; // 'auth' | 'lobby' | 'game'
+
+  // Active Level Game State
+  let currentLevel = 1;
+  let selectedTable = 1;
+  let activeCol = 0;
+  let activeRowIdx = 0;
+  let colState = [];
+
+  let trialsCompletedInLevel = 0;
+  let levelSubmitted = false;
+  let trialSaving = false;
+  let submittingLevel = false;
+
+  let remainingSec = 180;
+  let elapsedLevelSec = 0;
+  let timerInterval = null;
+  let timeExpired = false;
+
+  // Speech & Audio
+  let recognition = null;
+  let micEnabled = false;
+  let lastVoiceText = '';
+  let syncMessage = '';
+  let audioCtx = null;
+
+  function playTone(freq, type = 'sine', duration = 0.12) {
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      gain.gain.setValueAtTime(0.14, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + duration);
+    } catch (e) {}
+  }
+  function playSuccess() {
+    playTone(523.25, 'triangle', 0.1);
+    setTimeout(() => playTone(659.25, 'triangle', 0.1), 80);
+    setTimeout(() => playTone(783.99, 'triangle', 0.16), 160);
+  }
+  function playError() { playTone(210, 'sawtooth', 0.22); }
+
+  function showMsg(elId, text, type = 'info') {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    el.className = 'status-msg ' + type;
+    el.textContent = text;
+  }
+  function clearMsg(elId) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    el.className = 'status-msg';
+    el.textContent = '';
+  }
+
+  async function apiPost(payload) {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload)
+    });
+    return await res.json();
+  }
+
+  function saveSession(s) {
+    session = s;
+    localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+  }
+  function loadSession() {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+
+  function stopTimer() {
+    if (timerInterval) {
+      clearInterval(timerInterval);
+      timerInterval = null;
+    }
+  }
+
+  function formatSecToHms(sec) {
+    const sTotal = Math.max(0, Math.floor(sec));
+    const h = String(Math.floor(sTotal / 3600)).padStart(2, '0');
+    const m = String(Math.floor((sTotal % 3600) / 60)).padStart(2, '0');
+    const s = String(sTotal % 60).padStart(2, '0');
+    return `${h}h:${m}m:${s}s`;
+  }
+
+  // --- View Switching ---
+  function setView(view) {
+    currentView = view;
+    const isAuth = view === 'auth';
+    const isLobby = view === 'lobby';
+    const isGame = view === 'game';
+
+    document.getElementById('authView').classList.toggle('hidden', !isAuth);
+    document.getElementById('lobbyView').classList.toggle('hidden', !isLobby);
+    document.getElementById('gameView').classList.toggle('hidden', !isGame);
+
+    document.getElementById('btnBackLobby').classList.toggle('hidden', !isGame);
+    document.getElementById('tableSelect').classList.toggle('hidden', !isGame);
+    document.getElementById('gameStats').classList.toggle('hidden', !isGame);
+    document.getElementById('btnSubmitLevel').classList.toggle('hidden', !isGame);
+    document.getElementById('micBtn').classList.toggle('hidden', !isGame);
+    document.getElementById('btnHint').classList.toggle('hidden', !isGame);
+    document.getElementById('btnLogout').classList.toggle('hidden', isAuth);
+
+    if (isGame) {
+      const cfg = LEVEL_CONFIG[currentLevel];
+      document.getElementById('uiTitle').textContent = lang === 'en'
+        ? `L${currentLevel} (${cfg.range})`
+        : `நிலை ${currentLevel} (${cfg.range})`;
+    } else {
+      document.getElementById('uiTitle').textContent = lang === 'en'
+        ? 'Multiplication Rocket'
+        : 'பெருக்கல் ராக்கெட்';
+    }
+  }
+
+  // --- Auth Flow ---
+  function backToEmail() {
+    document.getElementById('stepOtp').classList.add('hidden');
+    document.getElementById('stepEmail').classList.remove('hidden');
+    clearMsg('authMsg');
+  }
+
+  function logoutSession() {
+    stopTimer();
+    if (micEnabled && recognition) {
+      micEnabled = false;
+      try { recognition.stop(); } catch (e) {}
+    }
+    localStorage.removeItem(SESSION_KEY);
+    session = null;
+    serverProgress = {};
+    setView('auth');
+    backToEmail();
+  }
+
+  async function sendOtp() {
+    const name = document.getElementById('inpName').value.trim();
+    const email = document.getElementById('inpEmail').value.trim().toLowerCase();
+    if (!name || !email || !email.includes('@')) {
+      showMsg('authMsg', lang === 'en' ? 'Enter a valid Name and Gmail address.' : 'சரியான பெயர் மற்றும் Gmail முகவரியை உள்ளிடவும்.', 'err');
+      return;
+    }
+
+    const btn = document.getElementById('btnSendOtp');
+    btn.disabled = true;
+    showMsg('authMsg', lang === 'en' ? 'Sending OTP to Gmail...' : 'Gmail-க்கு OTP அனுப்பப்படுகிறது...', 'info');
+    try {
+      const data = await apiPost({ action: 'send_otp', name, email });
+      if (data.ok) {
+        showMsg('authMsg', data.message || 'OTP sent!', 'ok');
+        document.getElementById('stepEmail').classList.add('hidden');
+        document.getElementById('stepOtp').classList.remove('hidden');
+        document.getElementById('inpOtp').focus();
+      } else {
+        showMsg('authMsg', data.message || 'Failed to send OTP.', 'err');
+      }
+    } catch (e) {
+      showMsg('authMsg', 'Network error: ' + e.message, 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function verifyOtp() {
+    const email = document.getElementById('inpEmail').value.trim().toLowerCase();
+    const otp = document.getElementById('inpOtp').value.trim();
+    if (!otp || otp.length < 4) {
+      showMsg('authMsg', lang === 'en' ? 'Enter the 6-digit OTP.' : '6 இலக்க OTP-ஐ உள்ளிடவும்.', 'err');
+      return;
+    }
+
+    const btn = document.getElementById('btnVerifyOtp');
+    btn.disabled = true;
+    showMsg('authMsg', lang === 'en' ? 'Verifying OTP...' : 'OTP சரிபார்க்கப்படுகிறது...', 'info');
+    try {
+      const data = await apiPost({ action: 'verify_otp', email, otp });
+      if (data.ok) {
+        saveSession({
+          name: data.name,
+          email: data.email,
+          sessionToken: data.sessionToken,
+          expiresAt: data.expiresAt
+        });
+        serverProgress = data.progress || {};
+        openLobbyView();
+      } else {
+        showMsg('authMsg', data.message || 'Invalid OTP.', 'err');
+      }
+    } catch (e) {
+      showMsg('authMsg', 'Network error: ' + e.message, 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // --- Lobby Flow ---
+  function openLobbyView() {
+    stopTimer();
+    setView('lobby');
+    if (session) {
+      document.getElementById('pName').textContent = session.name;
+      document.getElementById('pEmail').textContent = session.email;
+    }
+    renderLobby();
+    refreshStatus();
+  }
+
+  async function refreshStatus() {
+    if (!session) return;
+    showMsg('lobbyMsg', lang === 'en' ? 'Syncing progress...' : 'நிலை புதுப்பிக்கப்படுகிறது...', 'info');
+    try {
+      const data = await apiPost({
+        action: 'get_status',
+        email: session.email,
+        sessionToken: session.sessionToken
+      });
+      if (!data.ok) {
+        if (data.expired) {
+          logoutSession();
+          showMsg('authMsg', data.message || 'Session expired. Request a new OTP.', 'err');
+          return;
+        }
+        showMsg('lobbyMsg', data.message || 'Could not sync.', 'err');
+        return;
+      }
+      serverProgress = data.progress || {};
+      renderLobby();
+      clearMsg('lobbyMsg');
+    } catch (e) {
+      showMsg('lobbyMsg', 'Network error: ' + e.message, 'err');
+    }
+  }
+
+  function renderLobby() {
+    const grid = document.getElementById('levelsGrid');
+    grid.innerHTML = '';
+
+    [1, 2, 3, 4].forEach(lvl => {
+      const cfg = LEVEL_CONFIG[lvl];
+      const p = serverProgress[lvl] || { trialsCompleted: 0, submitted: false };
+      const isSubmitted = !!p.submitted;
+      const trialsDone = Number(p.trialsCompleted || 0);
+
+      let badgeCls = 'badge';
+      let badgeTxt = lang === 'en' ? 'Pending' : 'நிலுவை';
+      if (isSubmitted) {
+        badgeCls = 'badge done';
+        badgeTxt = lang === 'en' ? '✓ Submitted' : '✓ சமர்ப்பித்தது';
+      } else if (trialsDone > 0) {
+        badgeCls = 'badge progress';
+        badgeTxt = lang === 'en' ? `In Progress (${trialsDone}/3)` : `நடைபெறுகிறது (${trialsDone}/3)`;
+      }
+
+      const card = document.createElement('section');
+      card.className = 'lvl-card' + (isSubmitted ? ' submitted' : '');
+      card.innerHTML = `
+        <div class="lvl-head">
+          <div class="lvl-title">${lang === 'en' ? 'Level' : 'நிலை'} ${lvl}</div>
+          <div class="${badgeCls}">${badgeTxt}</div>
+        </div>
+        <div class="lvl-meta">
+          <div class="meta-box">
+            <div class="meta-lbl">${lang === 'en' ? 'Tables' : 'வாய்ப்பாடு'}</div>
+            <div class="meta-val">${cfg.range}</div>
+          </div>
+          <div class="meta-box">
+            <div class="meta-lbl">${lang === 'en' ? 'Trials' : 'முயற்சி'}</div>
+            <div class="meta-val">${trialsDone} / 3</div>
+          </div>
+          <div class="meta-box">
+            <div class="meta-lbl">${lang === 'en' ? 'Time' : 'நேரம்'}</div>
+            <div class="meta-val">${cfg.timeMin} ${lang === 'en' ? 'min' : 'நிமி'}</div>
+          </div>
+        </div>
+        <button class="btn-play" ${isSubmitted ? 'disabled' : ''} onclick="startLevel(${lvl})">
+          ${isSubmitted
+            ? (lang === 'en' ? 'Submitted (Locked)' : 'சமர்ப்பிக்கப்பட்டது')
+            : (trialsDone >= 3
+              ? (lang === 'en' ? `Open & Submit L${lvl}` : `திறந்து சமர்ப்பி L${lvl}`)
+              : (lang === 'en' ? `Play Level ${lvl} →` : `நிலை ${lvl} விளையாடு →`))}
+        </button>
+      `;
+      grid.appendChild(card);
+    });
+  }
+
+  // --- Level Gameplay ---
+  function startLevel(lvl) {
+    currentLevel = lvl;
+    const cfg = LEVEL_CONFIG[lvl];
+    const p = serverProgress[lvl] || { trialsCompleted: 0, submitted: false, usedSec: 0 };
+
+    selectedTable = cfg.tables[0];
+    trialsCompletedInLevel = Number(p.trialsCompleted || 0);
+    levelSubmitted = !!p.submitted;
+    elapsedLevelSec = Number(p.usedSec || 0);
+    remainingSec = Math.max(0, cfg.limitSec - elapsedLevelSec);
+    timeExpired = (remainingSec === 0 && !levelSubmitted);
+    syncMessage = '';
+
+    setView('game');
+    initTableDropdown();
+    initColState();
+    activeCol = 0;
+    activeRowIdx = 0;
+    updateSubmitButtonUI();
+    updateTimerUI();
+    renderBoard();
+
+    if (!levelSubmitted && !timeExpired) {
+      startCountdown();
+      focusCurrentRow();
+    }
+  }
+
+  function updateTimerUI() {
+    const m = String(Math.floor(remainingSec / 60)).padStart(2, '0');
+    const s = String(remainingSec % 60).padStart(2, '0');
+    document.getElementById('timerVal').textContent = `${m}:${s}`;
+    document.getElementById('timerPill').classList.toggle('danger-time', remainingSec <= 30);
+  }
+
+  function startCountdown() {
+    stopTimer();
+    updateTimerUI();
+    timerInterval = setInterval(() => {
+      if (currentView !== 'game' || levelSubmitted || timeExpired) return;
+      if (remainingSec > 0) {
+        remainingSec--;
+        elapsedLevelSec++;
+        updateTimerUI();
+      } else {
+        timeExpired = true;
+        stopTimer();
+        syncMessage = lang === 'en' ? 'Time up! Submit if 3/3 trials done.' : 'நேரம் முடிந்தது!';
+        updateSubmitButtonUI();
+        renderBoard();
+      }
+    }, 1000);
+  }
+
+  function initTableDropdown() {
+    const sel = document.getElementById('tableSelect');
+    const cfg = LEVEL_CONFIG[currentLevel];
+    sel.innerHTML = '';
+    cfg.tables.forEach(t => {
+      const opt = document.createElement('option');
+      opt.value = t;
+      opt.textContent = lang === 'en' ? `Table ${t}` : `வாய்ப்பாடு ${t}`;
+      if (t === selectedTable) opt.selected = true;
+      sel.appendChild(opt);
+    });
+  }
+
+  function initColState() {
+    colState = COLUMNS.map(() => ({
+      done: false,
+      answers: Array(ROWS_PER_COL).fill(''),
+      status: Array(ROWS_PER_COL).fill(''),
+      hadErrorInTrial: false
+    }));
+  }
+
+  function resetBoardForNextTrial() {
+    activeCol = 0;
+    activeRowIdx = 0;
+    initColState();
+    renderBoard();
+    focusCurrentRow();
+  }
+
+  function onTableChange() {
+    selectedTable = Number(document.getElementById('tableSelect').value);
+    resetBoardForNextTrial();
+  }
+
+  function updateSubmitButtonUI() {
+    const btn = document.getElementById('btnSubmitLevel');
+    const lbl = document.getElementById('lblSubmit');
+    lbl.textContent = levelSubmitted
+      ? (lang === 'en' ? 'Submitted' : 'சமர்ப்பித்தது')
+      : (lang === 'en' ? `Submit L${currentLevel}` : `சமர்ப்பி L${currentLevel}`);
+    btn.disabled = levelSubmitted || submittingLevel || trialsCompletedInLevel < REQUIRED_TRIALS;
+    btn.classList.toggle('submit-ready', !levelSubmitted && trialsCompletedInLevel >= REQUIRED_TRIALS);
+  }
+
+  function renderBoard() {
+    const grid = document.getElementById('gameView');
+    grid.innerHTML = '';
+
+    const statusEl = document.getElementById('lblStatus');
+    if (levelSubmitted) {
+      statusEl.textContent = lang === 'en' ? `✓ L${currentLevel} Submitted` : `✓ நிலை ${currentLevel} முடிந்தது`;
+    } else if (trialsCompletedInLevel >= REQUIRED_TRIALS) {
+      statusEl.textContent = lang === 'en' ? 'Ready to Submit (3/3)' : 'சமர்ப்பிக்க தயார் (3/3)';
+    } else {
+      statusEl.textContent = lang === 'en'
+        ? `Col ${activeCol + 1} • T ${trialsCompletedInLevel}/${REQUIRED_TRIALS}`
+        : `பத்தி ${activeCol + 1} • மு ${trialsCompletedInLevel}/${REQUIRED_TRIALS}`;
+    }
+
+    const cIdx = Math.min(activeCol, COLUMNS.length - 1);
+    const col = COLUMNS[cIdx];
+    const state = colState[cIdx];
+    const locked = levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS;
+
+    const card = document.createElement('section');
+    card.className = 'col-card' + (levelSubmitted ? ' done' : '');
+
+    const header = document.createElement('div');
+    header.className = 'col-header';
+    const title = document.createElement('div');
+    title.className = 'col-title';
+    title.textContent = `${lang === 'en' ? 'Column' : 'பத்தி'} ${cIdx + 1} (${col.start}–${col.end})`;
+
+    const syncEl = document.createElement('div');
+    syncEl.className = 'sync-note';
+    syncEl.textContent = syncMessage;
+
+    const badge = document.createElement('div');
+    badge.className = 'trial-badge';
+    badge.textContent = `${trialsCompletedInLevel}/${REQUIRED_TRIALS}`;
+
+    header.appendChild(title);
+    header.appendChild(syncEl);
+    header.appendChild(badge);
+    card.appendChild(header);
+
+    const body = document.createElement('div');
+    body.className = 'col-body';
+
+    const rowsList = document.createElement('div');
+    rowsList.className = 'rows-list';
+
+    for (let r = 0; r < ROWS_PER_COL; r++) {
+      const multiplier = col.start + r;
+      const isCurrentRow = !locked && r === activeRowIdx;
+
+      const rowDiv = document.createElement('div');
+      rowDiv.className = 'eq-row'
+        + (isCurrentRow ? ' current' : '')
+        + (state.status[r] ? ` ${state.status[r]}` : '');
+
+      const eqText = document.createElement('span');
+      eqText.className = 'eq-text';
+      eqText.textContent = `${multiplier} × ${selectedTable} =`;
+
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.inputMode = 'numeric';
+      input.className = 'inline-input';
+      input.id = `inp-${cIdx}-${r}`;
+      input.value = state.answers[r];
+      input.disabled = locked;
+      input.setAttribute('onpaste', 'return false;');
+      input.addEventListener('focus', () => {
+        if (!locked && activeRowIdx !== r) {
+          activeRowIdx = r;
+          highlightCurrentRow();
+          updateObjectsPanel(cIdx, multiplier);
+          speakQuestion(multiplier, selectedTable);
+        }
+      });
+      input.addEventListener('input', (e) => handleInputValue(cIdx, r, multiplier, e.target.value));
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') handleInputValue(cIdx, r, multiplier, e.target.value, true);
+      });
+
+      rowDiv.appendChild(eqText);
+      rowDiv.appendChild(input);
+      rowsList.appendChild(rowDiv);
+    }
+
+    const objPanel = document.createElement('div');
+    objPanel.className = 'objects-panel';
+    objPanel.id = `obj-${cIdx}`;
+    body.appendChild(rowsList);
+    body.appendChild(objPanel);
+    card.appendChild(body);
+
+    const chip = document.createElement('div');
+    chip.className = 'voice-chip';
+    chip.id = 'activeVoiceChip';
+    chip.innerHTML = `<span>🎤 ${micEnabled ? (lang === 'en' ? 'Listening' : 'கேட்கிறது') : (lang === 'en' ? 'Mic Off' : 'மைக் அணை')}</span><span>${lastVoiceText}</span>`;
+    card.appendChild(chip);
+
+    grid.appendChild(card);
+    updateObjectsPanel(cIdx, col.start + activeRowIdx);
+  }
+
+  function updateObjectsPanel(cIdx, multiplier) {
+    const panel = document.getElementById(`obj-${cIdx}`);
+    if (!panel) return;
+    if (!showDots) {
+      panel.innerHTML = `<span class="obj-label">${lang === 'en' ? 'Hidden' : 'மறை'}</span>`;
+      return;
+    }
+
+    panel.innerHTML = '';
+    const groupsToShow = Math.min(multiplier, 10);
+    const wrap = document.createElement('div');
+    wrap.className = 'obj-grid-wrap';
+
+    const leftLbl = document.createElement('div');
+    leftLbl.className = 'obj-left-label';
+    leftLbl.textContent = multiplier;
+
+    const rowsCol = document.createElement('div');
+    rowsCol.className = 'obj-rows-col';
+
+    const topLblRow = document.createElement('div');
+    topLblRow.className = 'obj-top-label-row';
+    for (let d = 0; d < Math.max(0, selectedTable - 1); d++) {
+      const spacer = document.createElement('div');
+      spacer.className = 'obj-top-spacer';
+      topLblRow.appendChild(spacer);
+    }
+    const topLbl = document.createElement('div');
+    topLbl.className = 'obj-top-label';
+    topLbl.textContent = selectedTable;
+    topLblRow.appendChild(topLbl);
+    rowsCol.appendChild(topLblRow);
+
+    for (let g = 0; g < groupsToShow; g++) {
+      const row = document.createElement('div');
+      row.className = 'obj-row';
+      const color = neonColors[g % neonColors.length];
+      for (let d = 0; d < selectedTable; d++) {
+        const dot = document.createElement('div');
+        dot.className = 'dot';
+        dot.style.setProperty('--dot-color', color);
+        row.appendChild(dot);
+      }
+      if (g < groupsToShow - 1) {
+        const totalSpan = document.createElement('span');
+        totalSpan.className = 'obj-total';
+        totalSpan.textContent = (g + 1) * selectedTable;
+        row.appendChild(totalSpan);
+      }
+      rowsCol.appendChild(row);
+    }
+
+    wrap.appendChild(leftLbl);
+    wrap.appendChild(rowsCol);
+    panel.appendChild(wrap);
+  }
+
+  function highlightCurrentRow() {
+    for (let r = 0; r < ROWS_PER_COL; r++) {
+      const inp = document.getElementById(`inp-${activeCol}-${r}`);
+      if (inp && inp.parentElement) inp.parentElement.classList.toggle('current', r === activeRowIdx);
+    }
+  }
+
+  function focusCurrentRow() {
+    if (levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS) return;
+    const mult = COLUMNS[activeCol].start + activeRowIdx;
+    const inp = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
+    if (inp) {
+      inp.focus();
+      updateObjectsPanel(activeCol, mult);
+      speakQuestion(mult, selectedTable);
+    }
+  }
+
+  function handleInputValue(cIdx, r, multiplier, rawVal, forceCheck = false) {
+    if (cIdx !== activeCol || levelSubmitted || timeExpired) return;
+    const state = colState[cIdx];
+    const trimmed = String(rawVal).trim();
+    state.answers[r] = trimmed;
+
+    const correct = multiplier * selectedTable;
+    const expectedStr = String(correct);
+    if (!forceCheck && trimmed.length < expectedStr.length) return;
+
+    const inp = document.getElementById(`inp-${cIdx}-${r}`);
+    const rowEl = inp ? inp.parentElement : null;
+
+    if (Number(trimmed) === correct) {
+      state.status[r] = 'correct';
+      if (rowEl) { rowEl.classList.remove('wrong', 'current'); rowEl.classList.add('correct'); }
+      playSuccess();
+
+      if (r < ROWS_PER_COL - 1) {
+        activeRowIdx = r + 1;
+        setTimeout(() => { highlightCurrentRow(); focusCurrentRow(); }, 120);
+      } else {
+        finishColumnTrial();
+      }
+    } else {
+      state.status[r] = 'wrong';
+      state.hadErrorInTrial = true;
+      if (rowEl) { rowEl.classList.remove('correct'); rowEl.classList.add('wrong'); }
+      playError();
+      setTimeout(() => {
+        state.answers[r] = '';
+        if (inp) inp.value = '';
+      }, 300);
+    }
+  }
+
+  async function finishColumnTrial() {
+    const state = colState[activeCol];
+    const allCorrect = state.status.every(s => s === 'correct') && !state.hadErrorInTrial;
+    if (!allCorrect) {
+      playError();
+      resetBoardForNextTrial();
+      return;
+    }
+
+    state.done = true;
+    if (activeCol < COLUMNS.length - 1) {
+      activeCol++;
+      activeRowIdx = 0;
+      playSuccess();
+      setTimeout(() => { renderBoard(); focusCurrentRow(); }, 250);
+      return;
+    }
+
+    if (trialSaving) return;
+    trialSaving = true;
+    syncMessage = lang === 'en' ? 'Saving trial...' : 'முயற்சி சேமிக்கப்படுகிறது...';
+    renderBoard();
+
+    try {
+      const res = await apiPost({
+        action: 'save_trial',
+        email: session.email,
+        sessionToken: session.sessionToken,
+        name: session.name,
+        level: currentLevel,
+        tableNum: selectedTable,
+        isPerfect: true,
+        usedTime: formatSecToHms(elapsedLevelSec)
+      });
+
+      if (res.ok) {
+        if (res.progress) serverProgress = res.progress;
+        trialsCompletedInLevel = Number(res.trialsInLevel || trialsCompletedInLevel + 1);
+        syncMessage = res.message || `Trial ${trialsCompletedInLevel}/3 saved.`;
+        playSuccess();
+      } else {
+        syncMessage = res.message || 'Save failed.';
+        playError();
+      }
+    } catch (e) {
+      syncMessage = 'Network error saving trial.';
+      playError();
+    } finally {
+      trialSaving = false;
+      updateSubmitButtonUI();
+      if (trialsCompletedInLevel < REQUIRED_TRIALS && !levelSubmitted) {
+        resetBoardForNextTrial();
+      } else {
+        renderBoard();
+      }
+    }
+  }
+
+  async function submitLevel() {
+    if (levelSubmitted || submittingLevel || trialsCompletedInLevel < REQUIRED_TRIALS) return;
+    submittingLevel = true;
+    updateSubmitButtonUI();
+    syncMessage = lang === 'en' ? `Submitting Level ${currentLevel}...` : `நிலை ${currentLevel} சமர்ப்பிக்கப்படுகிறது...`;
+    renderBoard();
+
+    try {
+      const res = await apiPost({
+        action: 'submit_level',
+        email: session.email,
+        sessionToken: session.sessionToken,
+        name: session.name,
+        level: currentLevel,
+        usedTime: formatSecToHms(elapsedLevelSec)
+      });
+      if (res.ok) {
+        if (res.progress) serverProgress = res.progress;
+        levelSubmitted = true;
+        stopTimer();
+        syncMessage = lang === 'en' ? `Level ${currentLevel} submitted (Locked)!` : `நிலை ${currentLevel} சமர்ப்பிக்கப்பட்டது!`;
+        playSuccess();
+      } else {
+        syncMessage = res.message || 'Submit failed.';
+      }
+    } catch (e) {
+      syncMessage = 'Network error submitting level.';
+    } finally {
+      submittingLevel = false;
+      updateSubmitButtonUI();
+      renderBoard();
+    }
+  }
+
+  // --- Speech Recognition & TTS ---
+  function initContinuousMic() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { document.getElementById('micLabel').textContent = 'No Mic'; return null; }
+    const rec = new SR();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
+    rec.onresult = (event) => {
+      const latest = event.results[event.results.length - 1];
+      const transcript = latest[0].transcript.trim();
+      lastVoiceText = transcript;
+      const chip = document.getElementById('activeVoiceChip');
+      if (chip) chip.lastElementChild.textContent = transcript;
+      const match = transcript.match(/\d+/);
+      if (match && currentView === 'game' && !levelSubmitted && !timeExpired) {
+        const spokenNum = match[0];
+        const mult = COLUMNS[activeCol].start + activeRowIdx;
+        const inp = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
+        if (inp) {
+          inp.value = spokenNum;
+          handleInputValue(activeCol, activeRowIdx, mult, spokenNum, latest.isFinal);
+        }
+      }
+    };
+    rec.onend = () => { if (micEnabled) { try { rec.start(); } catch (e) {} } };
+    rec.onerror = (e) => { if (e.error === 'not-allowed') { micEnabled = false; updateMicButtonUI(); } };
+    return rec;
+  }
+
+  function toggleContinuousMic() {
+    if (!micEnabled) {
+      if (!recognition) recognition = initContinuousMic();
+      if (!recognition) return;
+      micEnabled = true;
+      try { recognition.lang = lang === 'en' ? 'en-IN' : 'ta-IN'; recognition.start(); } catch (e) {}
+    } else {
+      micEnabled = false;
+      if (recognition) { try { recognition.stop(); } catch (e) {} }
+    }
+    updateMicButtonUI();
+  }
+
+  function updateMicButtonUI() {
+    const btn = document.getElementById('micBtn');
+    const lbl = document.getElementById('micLabel');
+    btn.classList.toggle('listening', micEnabled);
+    lbl.textContent = micEnabled ? (lang === 'en' ? 'Mic On' : 'கேட்கிறது') : (lang === 'en' ? 'Mic Off' : 'மைக் அணை');
+    const chip = document.getElementById('activeVoiceChip');
+    if (chip) chip.firstElementChild.textContent = `🎤 ${lbl.textContent}`;
+  }
+
+  function speakQuestion(multiplier, table) {
+    if (!('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const text = lang === 'en' ? `${multiplier} times ${table}` : `${multiplier} ${table}`;
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
+      window.speechSynthesis.speak(utter);
+    } catch (e) {}
+  }
+
+  function toggleVisuals() {
+    showDots = !showDots;
+    document.getElementById('btnHint').classList.toggle('active', showDots);
+    if (currentView === 'game') {
+      updateObjectsPanel(activeCol, COLUMNS[activeCol].start + activeRowIdx);
+    }
+  }
+
+  function toggleLang() {
+    lang = lang === 'en' ? 'ta' : 'en';
+    document.getElementById('btnLang').textContent = lang === 'en' ? 'தமிழ்' : 'English';
+    document.getElementById('lblHint').textContent = lang === 'en' ? 'Dots' : 'புள்ளி';
+    document.getElementById('authHeading').textContent = lang === 'en' ? 'Gmail OTP Login' : 'Gmail OTP உள்நுழைவு';
+    document.getElementById('lblName').textContent = lang === 'en' ? 'Student Name' : 'மாணவர் பெயர்';
+    document.getElementById('lblEmail').textContent = lang === 'en' ? 'Gmail Address' : 'Gmail முகவரி';
+    document.getElementById('btnSendOtp').textContent = lang === 'en' ? 'Send OTP' : 'OTP அனுப்பு';
+    document.getElementById('lblOtp').textContent = lang === 'en' ? 'Enter 6-Digit OTP' : '6 இலக்க OTP-ஐ உள்ளிடவும்';
+    document.getElementById('btnVerifyOtp').textContent = lang === 'en' ? 'Verify OTP & Start' : 'சரிபார்த்து தொடங்கு';
+    document.getElementById('btnChangeEmail').textContent = lang === 'en' ? '← Change Email / Resend OTP' : '← மின்னஞ்சல் மாற்று / மீண்டும் அனுப்பு';
+    document.getElementById('lblRefresh').textContent = lang === 'en' ? 'Refresh' : 'புதுப்பி';
+
+    if (currentView === 'game') {
+      const cfg = LEVEL_CONFIG[currentLevel];
+      document.getElementById('uiTitle').textContent = lang === 'en'
+        ? `L${currentLevel} (${cfg.range})`
+        : `நிலை ${currentLevel} (${cfg.range})`;
+      initTableDropdown();
+      updateMicButtonUI();
+      updateSubmitButtonUI();
+      renderBoard();
+      if (recognition) recognition.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
+      focusCurrentRow();
+    } else if (currentView === 'lobby') {
+      document.getElementById('uiTitle').textContent = lang === 'en' ? 'Multiplication Rocket' : 'பெருக்கல் ராக்கெட்';
+      renderLobby();
+    } else {
+      document.getElementById('uiTitle').textContent = lang === 'en' ? 'Multiplication Rocket' : 'பெருக்கல் ராக்கெட்';
+    }
+  }
+
+  function goFullscreen() {
+    const el = document.documentElement;
+    if (!document.fullscreenElement) el.requestFullscreen().catch(() => {});
+    else document.exitFullscreen().catch(() => {});
+  }
+
+  window.onload = async function () {
+    const saved = loadSession();
+    if (saved && saved.email && saved.sessionToken) {
+      session = saved;
+      openLobbyView();
+    } else {
+      setView('auth');
+    }
+  };
+</script>
+</body>
+</html>
