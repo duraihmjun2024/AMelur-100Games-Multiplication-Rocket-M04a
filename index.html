@@ -298,7 +298,7 @@
       cursor: not-allowed;
     }
 
-    /* Game Board (Single Active Column, 120% Scaled) */
+    /* Game Board */
     .columns-grid {
       display: grid;
       grid-template-columns: 1fr;
@@ -491,6 +491,11 @@
     }
   </style>
 </head>
+
+
+
+
+
 <body>
 <div class="app">
   <!-- Unified Compact Topbar -->
@@ -565,6 +570,7 @@
   <!-- VIEW 3: ACTIVE GAME BOARD -->
   <main class="columns-grid hidden" id="gameView"></main>
 </div>
+
 
 
 
@@ -972,7 +978,8 @@
       focusCurrentRow();
     }
   }
-function updateTimerUI() {
+
+  function updateTimerUI() {
     const m = String(Math.floor(remainingSec / 60)).padStart(2, '0');
     const s = String(remainingSec % 60).padStart(2, '0');
     document.getElementById('timerVal').textContent = `${m}:${s}`;
@@ -1256,7 +1263,9 @@ function updateTimerUI() {
     panel.appendChild(wrap);
   }
 
-  function highlightCurrentRow() {
+
+
+function highlightCurrentRow() {
     const state = colState[activeCol];
     if (!state) return;
     const locked = levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS;
@@ -1676,8 +1685,5 @@ function updateTimerUI() {
 </script>
 </body>
 </html>
-
-
-
 
 
