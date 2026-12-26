@@ -530,7 +530,7 @@
 
 
 
-  <script>
+<script>
   const API_URL = 'https://script.google.com/macros/s/AKfycbwgYpri4_sW3oT5cnbsUL1PO273siFCjY7CpYfdM2oDAQNF4CarMkFlRT_TXlnkr7E/exec';
   const SESSION_KEY = 'mr_otp_session_v1';
 
@@ -587,6 +587,7 @@
   let audioCtx = null;
   let ttsSpeaking = false;
   let ttsCooldownUntil = 0;
+  let ttsRestartTimer = null;
 
   // Guards against duplicate/spillover voice writes & auto-clear races
   let rowTransitioning = false;
@@ -614,6 +615,37 @@
     lastVoiceText = '';
     const chip = document.getElementById('activeVoiceChip');
     if (chip && chip.lastElementChild) chip.lastElementChild.textContent = '';
+  }
+
+  function isLikelyTtsEcho(transcript) {
+    const t = transcript.toLowerCase().trim();
+    return t.includes('times') || t.includes('மடங்கு') || t.includes('into');
+  }
+
+  function pauseMicForTts() {
+    if (ttsRestartTimer) {
+      clearTimeout(ttsRestartTimer);
+      ttsRestartTimer = null;
+    }
+    ttsSpeaking = true;
+    if (micEnabled && recognition) {
+      try { recognition.abort(); } catch (e) {}
+    }
+  }
+
+  function resumeMicAfterTts() {
+    ttsSpeaking = false;
+    ttsCooldownUntil = Date.now() + 500;
+    if (ttsRestartTimer) clearTimeout(ttsRestartTimer);
+    ttsRestartTimer = setTimeout(() => {
+      ttsRestartTimer = null;
+      if (micEnabled && currentView === 'game' && !levelSubmitted && !timeExpired && !ttsSpeaking) {
+        try {
+          recognition.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
+          recognition.start();
+        } catch (e) {}
+      }
+    }, 500);
   }
 
   function playTone(freq, type = 'sine', duration = 0.12) {
@@ -728,6 +760,10 @@
   function logoutSession() {
     stopTimer();
     clearAllRowTimers();
+    if (ttsRestartTimer) {
+      clearTimeout(ttsRestartTimer);
+      ttsRestartTimer = null;
+    }
     if (micEnabled && recognition) {
       micEnabled = false;
       try { recognition.stop(); } catch (e) {}
@@ -1372,6 +1408,7 @@
       if (ttsSpeaking || Date.now() < ttsCooldownUntil) return;
       const latest = event.results[event.results.length - 1];
       const transcript = latest[0].transcript.trim();
+      if (isLikelyTtsEcho(transcript)) return;
       lastVoiceText = transcript;
       const chip = document.getElementById('activeVoiceChip');
       if (chip) chip.lastElementChild.textContent = transcript;
@@ -1398,7 +1435,7 @@
         }
       }
     };
-    rec.onend = () => { if (micEnabled) { try { rec.start(); } catch (e) {} } };
+    rec.onend = () => { if (micEnabled && !ttsSpeaking) { try { rec.start(); } catch (e) {} } };
     rec.onerror = (e) => { if (e.error === 'not-allowed') { micEnabled = false; updateMicButtonUI(); } };
     return rec;
   }
@@ -1411,6 +1448,10 @@
       try { recognition.lang = lang === 'en' ? 'en-IN' : 'ta-IN'; recognition.start(); } catch (e) {}
     } else {
       micEnabled = false;
+      if (ttsRestartTimer) {
+        clearTimeout(ttsRestartTimer);
+        ttsRestartTimer = null;
+      }
       if (recognition) { try { recognition.stop(); } catch (e) {} }
     }
     updateMicButtonUI();
@@ -1432,20 +1473,19 @@
       const text = lang === 'en' ? `${multiplier} times ${table}` : `${multiplier} ${table}`;
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
+      pauseMicForTts();
       utter.onstart = () => {
-        ttsSpeaking = true;
+        pauseMicForTts();
       };
       utter.onend = () => {
-        ttsSpeaking = false;
-        ttsCooldownUntil = Date.now() + 250;
+        resumeMicAfterTts();
       };
       utter.onerror = () => {
-        ttsSpeaking = false;
-        ttsCooldownUntil = Date.now() + 250;
+        resumeMicAfterTts();
       };
       window.speechSynthesis.speak(utter);
     } catch (e) {
-      ttsSpeaking = false;
+      resumeMicAfterTts();
     }
   }
 
@@ -1504,4 +1544,3 @@
 </script>
 </body>
 </html>
-```[cite: 2]
