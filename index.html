@@ -580,14 +580,19 @@
   // Speech & Audio
   let recognition = null;
   let micEnabled = false;
+  let micRestartingForRow = false;
   let lastVoiceText = '';
+  let lastAcceptedVoiceText = '';
+  let lastAcceptedVoiceAt = 0;
   let syncMessage = '';
   let audioCtx = null;
 
-  // Guards against duplicate/spillover voice writes & auto-clear races
+  // Strict per-question memory & transition guards
   let rowTransitioning = false;
+  let currentQuestionToken = 0;
   let voiceLockedRowKey = '';
   let voiceAcceptUntil = 0;
+  let voiceRowResetTimer = null;
   const clearTimers = new Map();
 
   function rowKey(cIdx, r) {
@@ -604,6 +609,26 @@
   function clearAllRowTimers() {
     clearTimers.forEach(t => clearTimeout(t));
     clearTimers.clear();
+  }
+
+  function clearVoiceMemoryOnNextQuestion() {
+    currentQuestionToken++;
+    voiceLockedRowKey = '';
+    voiceAcceptUntil = 0;
+    lastVoiceText = '';
+    if (voiceRowResetTimer) {
+      clearTimeout(voiceRowResetTimer);
+      voiceRowResetTimer = null;
+    }
+    const chip = document.getElementById('activeVoiceChip');
+    if (chip && chip.lastElementChild) {
+      chip.lastElementChild.textContent = '';
+    }
+    // Reset recognizer buffer when mic is active so old speech never spills into next box
+    if (micEnabled && recognition) {
+      micRestartingForRow = true;
+      try { recognition.abort(); } catch (e) {}
+    }
   }
 
   function playTone(freq, type = 'sine', duration = 0.12) {
@@ -720,7 +745,8 @@
     clearAllRowTimers();
     if (micEnabled && recognition) {
       micEnabled = false;
-      try { recognition.stop(); } catch (e) {}
+      micRestartingForRow = false;
+      try { recognition.abort(); } catch (e) {}
     }
     localStorage.removeItem(SESSION_KEY);
     session = null;
@@ -793,6 +819,7 @@
   function openLobbyView() {
     stopTimer();
     clearAllRowTimers();
+    clearVoiceMemoryOnNextQuestion();
     setView('lobby');
     if (session) {
       document.getElementById('pName').textContent = session.name;
@@ -885,7 +912,7 @@
   function startLevel(lvl) {
     clearAllRowTimers();
     rowTransitioning = false;
-    voiceLockedRowKey = '';
+    clearVoiceMemoryOnNextQuestion();
 
     currentLevel = lvl;
     const cfg = LEVEL_CONFIG[lvl];
@@ -965,7 +992,7 @@
   function resetBoardForNextTrial() {
     clearAllRowTimers();
     rowTransitioning = false;
-    voiceLockedRowKey = '';
+    clearVoiceMemoryOnNextQuestion();
     activeCol = 0;
     activeRowIdx = 0;
     initColState();
@@ -1055,21 +1082,21 @@
       input.inputMode = 'numeric';
       input.className = 'inline-input';
       input.id = `inp-${cIdx}-${r}`;
-      input.value = state.answers[r];
-      // Ensure only the active unanswered row is editable; solved rows stay locked with their answer
+      input.value = isRowCorrect ? state.answers[r] : (r === activeRowIdx ? state.answers[r] : '');
       input.disabled = locked || isRowCorrect || r !== activeRowIdx;
       input.setAttribute('onpaste', 'return false;');
       input.addEventListener('focus', () => {
         if (!locked && !rowTransitioning && !isRowCorrect && activeRowIdx !== r) {
           activeRowIdx = r;
+          clearVoiceMemoryOnNextQuestion();
           highlightCurrentRow();
           updateObjectsPanel(cIdx, multiplier);
           speakQuestion(multiplier, selectedTable);
         }
       });
-      input.addEventListener('input', (e) => handleInputValue(cIdx, r, multiplier, e.target.value, false, 'typed'));
+      input.addEventListener('input', (e) => handleInputValue(cIdx, r, multiplier, e.target.value, false, 'typed', currentQuestionToken));
       input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') handleInputValue(cIdx, r, multiplier, e.target.value, true, 'typed');
+        if (e.key === 'Enter') handleInputValue(cIdx, r, multiplier, e.target.value, true, 'typed', currentQuestionToken);
       });
 
       rowDiv.appendChild(eqText);
@@ -1156,8 +1183,12 @@
       const inp = document.getElementById(`inp-${activeCol}-${r}`);
       if (inp && inp.parentElement) {
         const isCorrect = colState[activeCol] && colState[activeCol].status[r] === 'correct';
-        inp.parentElement.classList.toggle('current', r === activeRowIdx && !isCorrect);
+        const isActive = r === activeRowIdx && !isCorrect;
+        inp.parentElement.classList.toggle('current', isActive);
         inp.disabled = levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS || isCorrect || r !== activeRowIdx;
+        if (isActive && colState[activeCol].status[r] !== 'wrong') {
+          inp.value = colState[activeCol].answers[r] || '';
+        }
       }
     }
   }
@@ -1173,7 +1204,8 @@
     }
   }
 
-  function handleInputValue(cIdx, r, multiplier, rawVal, forceCheck = false, source = 'typed') {
+  function handleInputValue(cIdx, r, multiplier, rawVal, forceCheck = false, source = 'typed', qToken = currentQuestionToken) {
+    if (qToken !== currentQuestionToken) return;
     if (cIdx !== activeCol || r !== activeRowIdx || levelSubmitted || timeExpired || rowTransitioning) return;
     const state = colState[cIdx];
     if (state.status[r] === 'correct') return;
@@ -1183,7 +1215,6 @@
     const correct = multiplier * selectedTable;
     const expectedStr = String(correct);
 
-    // For voice, ignore trailing/duplicate transcripts once this row has accepted a voice answer
     if (source === 'voice') {
       if (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil) return;
     }
@@ -1209,24 +1240,26 @@
       }
       if (source === 'voice') {
         voiceLockedRowKey = key;
-        voiceAcceptUntil = Date.now() + 550;
+        voiceAcceptUntil = Date.now() + 900;
+        lastAcceptedVoiceText = trimmed;
+        lastAcceptedVoiceAt = Date.now();
       }
       playSuccess();
 
       if (r < ROWS_PER_COL - 1) {
         setTimeout(() => {
           activeRowIdx = r + 1;
-          voiceLockedRowKey = '';
+          clearVoiceMemoryOnNextQuestion();
           rowTransitioning = false;
           highlightCurrentRow();
           focusCurrentRow();
-        }, 160);
+        }, 180);
       } else {
         setTimeout(() => {
-          voiceLockedRowKey = '';
+          clearVoiceMemoryOnNextQuestion();
           rowTransitioning = false;
           finishColumnTrial();
-        }, 180);
+        }, 200);
       }
     } else {
       state.status[r] = 'wrong';
@@ -1267,7 +1300,7 @@
     if (activeCol < COLUMNS.length - 1) {
       activeCol++;
       activeRowIdx = 0;
-      voiceLockedRowKey = '';
+      clearVoiceMemoryOnNextQuestion();
       playSuccess();
       setTimeout(() => { renderBoard(); focusCurrentRow(); }, 250);
       return;
@@ -1355,8 +1388,10 @@
     rec.continuous = true;
     rec.interimResults = true;
     rec.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
+
     rec.onresult = (event) => {
       if (currentView !== 'game' || levelSubmitted || timeExpired || rowTransitioning) return;
+      const qToken = currentQuestionToken;
       const latest = event.results[event.results.length - 1];
       const transcript = latest[0].transcript.trim();
       lastVoiceText = transcript;
@@ -1374,20 +1409,39 @@
       if (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil) return;
 
       const spokenNum = match[0];
+      // Ignore echoed previous answer within 900ms after advancing
+      if (spokenNum === lastAcceptedVoiceText && (Date.now() - lastAcceptedVoiceAt) < 900) return;
+
       const mult = COLUMNS[activeCol].start + r;
       const correct = mult * selectedTable;
 
-      // Only apply voice if it matches the current row's answer (or is a final utterance)
       if (Number(spokenNum) === correct || latest.isFinal) {
         const inp = document.getElementById(`inp-${activeCol}-${r}`);
         if (inp && !inp.disabled) {
           inp.value = spokenNum;
-          handleInputValue(activeCol, r, mult, spokenNum, latest.isFinal || Number(spokenNum) === correct, 'voice');
+          handleInputValue(activeCol, r, mult, spokenNum, latest.isFinal || Number(spokenNum) === correct, 'voice', qToken);
         }
       }
     };
-    rec.onend = () => { if (micEnabled) { try { rec.start(); } catch (e) {} } };
-    rec.onerror = (e) => { if (e.error === 'not-allowed') { micEnabled = false; updateMicButtonUI(); } };
+
+    rec.onend = () => {
+      if (!micEnabled) return;
+      const delay = micRestartingForRow ? 80 : 180;
+      micRestartingForRow = false;
+      setTimeout(() => {
+        if (micEnabled && currentView === 'game') {
+          try { rec.start(); } catch (e) {}
+        }
+      }, delay);
+    };
+
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed') {
+        micEnabled = false;
+        micRestartingForRow = false;
+        updateMicButtonUI();
+      }
+    };
     return rec;
   }
 
@@ -1396,10 +1450,12 @@
       if (!recognition) recognition = initContinuousMic();
       if (!recognition) return;
       micEnabled = true;
+      clearVoiceMemoryOnNextQuestion();
       try { recognition.lang = lang === 'en' ? 'en-IN' : 'ta-IN'; recognition.start(); } catch (e) {}
     } else {
       micEnabled = false;
-      if (recognition) { try { recognition.stop(); } catch (e) {} }
+      micRestartingForRow = false;
+      if (recognition) { try { recognition.abort(); } catch (e) {} }
     }
     updateMicButtonUI();
   }
