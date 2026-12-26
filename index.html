@@ -491,11 +491,6 @@
     }
   </style>
 </head>
-
-
-
-
-
 <body>
 <div class="app">
   <!-- Unified Compact Topbar -->
@@ -570,10 +565,6 @@
   <!-- VIEW 3: ACTIVE GAME BOARD -->
   <main class="columns-grid hidden" id="gameView"></main>
 </div>
-
-
-
-
 
 <script>
   const API_URL = 'https://script.google.com/macros/s/AKfycbwgYpri4_sW3oT5cnbsUL1PO273siFCjY7CpYfdM2oDAQNF4CarMkFlRT_TXlnkr7E/exec';
@@ -1263,9 +1254,7 @@
     panel.appendChild(wrap);
   }
 
-
-
-function highlightCurrentRow() {
+  function highlightCurrentRow() {
     const state = colState[activeCol];
     if (!state) return;
     const locked = levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS;
@@ -1311,6 +1300,7 @@ function highlightCurrentRow() {
 
     if (isVoice && (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil)) return;
 
+    // Store value ONLY in the matching input type's array
     if (isVoice) state.voiceAnswers[r] = trimmed;
     else state.answers[r] = trimmed;
 
@@ -1326,24 +1316,23 @@ function highlightCurrentRow() {
       rowTransitioning = true;
 
       const ansStr = String(correct);
-      state.status[r] = 'correct';
-      state.voiceStatus[r] = 'correct';
-      state.answers[r] = ansStr;
-      state.voiceAnswers[r] = ansStr;
 
+      // Update ONLY the box matching the input source
       if (isVoice) {
+        state.voiceStatus[r] = 'correct';
+        state.voiceAnswers[r] = ansStr;
         voiceLockedRowKey = key;
         voiceAcceptUntil = Date.now() + 350;
+        if (voiceInp) voiceInp.value = ansStr;
+      } else {
+        state.status[r] = 'correct';
+        state.answers[r] = ansStr;
+        if (keyInp) keyInp.value = ansStr;
       }
 
-      if (keyInp) {
-        keyInp.value = ansStr;
-        keyInp.disabled = true;
-      }
-      if (voiceInp) {
-        voiceInp.value = ansStr;
-        voiceInp.disabled = true;
-      }
+      // Lock both inputs on the completed row so the user advances cleanly
+      if (keyInp) keyInp.disabled = true;
+      if (voiceInp) voiceInp.disabled = true;
       if (rowEl) {
         rowEl.classList.remove('wrong', 'current');
         rowEl.classList.add('correct');
@@ -1367,8 +1356,10 @@ function highlightCurrentRow() {
         }, 140);
       }
     } else {
-      state.status[r] = 'wrong';
-      state.voiceStatus[r] = 'wrong';
+      // Mark wrong only for the box that received the wrong input
+      if (isVoice) state.voiceStatus[r] = 'wrong';
+      else state.status[r] = 'wrong';
+
       state.hadErrorInTrial = true;
       if (rowEl) {
         rowEl.classList.remove('correct');
@@ -1380,17 +1371,20 @@ function highlightCurrentRow() {
       const t = setTimeout(() => {
         clearTimers.delete(key);
         if (state.status[r] === 'wrong' || state.voiceStatus[r] === 'wrong') {
-          state.answers[r] = '';
-          state.voiceAnswers[r] = '';
-          state.status[r] = '';
-          state.voiceStatus[r] = '';
+          if (isVoice) {
+            state.voiceAnswers[r] = '';
+            state.voiceStatus[r] = '';
+            const freshVoice = document.getElementById(`vinp-${cIdx}-${r}`);
+            if (freshVoice) freshVoice.value = '';
+          } else {
+            state.answers[r] = '';
+            state.status[r] = '';
+            const freshKey = document.getElementById(`inp-${cIdx}-${r}`);
+            if (freshKey) freshKey.value = '';
+          }
           clearVoiceMemory(true);
-
-          const freshKey = document.getElementById(`inp-${cIdx}-${r}`);
-          const freshVoice = document.getElementById(`vinp-${cIdx}-${r}`);
-          if (freshKey) freshKey.value = '';
-          if (freshVoice) freshVoice.value = '';
           if (rowEl) rowEl.classList.remove('wrong');
+          const freshKey = document.getElementById(`inp-${cIdx}-${r}`);
           if (freshKey && !freshKey.disabled) freshKey.focus();
         }
       }, 350);
@@ -1400,7 +1394,7 @@ function highlightCurrentRow() {
 
   async function finishColumnTrial() {
     const state = colState[activeCol];
-    const allCorrect = state.status.every(s => s === 'correct') && !state.hadErrorInTrial;
+    const allCorrect = state.status.every((s, idx) => s === 'correct' || state.voiceStatus[idx] === 'correct') && !state.hadErrorInTrial;
     if (!allCorrect) {
       playError();
       resetBoardForNextTrial();
@@ -1685,5 +1679,3 @@ function highlightCurrentRow() {
 </script>
 </body>
 </html>
-
-
