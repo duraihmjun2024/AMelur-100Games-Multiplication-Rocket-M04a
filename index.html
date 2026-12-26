@@ -348,17 +348,38 @@
       min-height: 0;
     }
     .rows-list { display: flex; flex-direction: column; justify-content: flex-start; gap: 7px; min-height: 0; }
+
+    .box-header-row {
+      display: flex;
+      justify-content: flex-end;
+      gap: 6px;
+      padding-right: 12px;
+      font-size: 0.78rem;
+      font-weight: 800;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+    .box-header-lbl {
+      width: 89px;
+      text-align: center;
+    }
+
     .eq-row {
       display: flex;
       align-items: center;
-      justify-content: flex-start;
+      justify-content: space-between;
+      gap: 10px;
       background: var(--bg);
       border: 2px solid var(--panel-light);
       border-radius: 14px;
       padding: 7px 12px;
       flex: 0 0 auto;
     }
-    .eq-row.current { border-color: var(--ready-border); background: rgba(251, 146, 60, 0.14); box-shadow: 0 0 10px rgba(251, 146, 60, 0.25); }
+    .eq-row.current {
+      border-color: var(--ready-border);
+      background: rgba(251, 146, 60, 0.14);
+      box-shadow: 0 0 10px rgba(251, 146, 60, 0.25);
+    }
     .eq-row.correct { border-color: var(--success); background: rgba(34, 197, 94, 0.16); }
     .eq-row.wrong { border-color: var(--danger); background: rgba(239, 68, 68, 0.16); animation: shake 0.25s; }
 
@@ -374,6 +395,11 @@
       white-space: nowrap;
       font-variant-numeric: tabular-nums;
       margin-right: 5px;
+    }
+    .eq-inputs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
     }
     .inline-input {
       width: 89px;
@@ -392,6 +418,9 @@
     }
     .inline-input::-webkit-outer-spin-button,
     .inline-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    .inline-input.voice-box {
+      border-color: var(--accent);
+    }
     .inline-input:focus,
     .eq-row.current .inline-input:not(:disabled) {
       background: var(--ready-bg);
@@ -399,7 +428,11 @@
       border-color: var(--ready-border);
       box-shadow: 0 0 0 3px rgba(251, 146, 60, 0.35);
     }
-    .eq-row.correct .inline-input { color: var(--success); border-color: var(--success); background: #0b1120; }
+    .eq-row.correct .inline-input {
+      color: var(--success);
+      border-color: var(--success);
+      background: #0b1120;
+    }
 
     .objects-panel {
       background: #0b1120;
@@ -532,6 +565,7 @@
   <!-- VIEW 3: ACTIVE GAME BOARD -->
   <main class="columns-grid hidden" id="gameView"></main>
 </div>
+
 
 
 
@@ -943,6 +977,8 @@
 
 
 
+
+
 function updateTimerUI() {
     const m = String(Math.floor(remainingSec / 60)).padStart(2, '0');
     const s = String(remainingSec % 60).padStart(2, '0');
@@ -986,7 +1022,9 @@ function updateTimerUI() {
     colState = COLUMNS.map(() => ({
       done: false,
       answers: Array(ROWS_PER_COL).fill(''),
+      voiceAnswers: Array(ROWS_PER_COL).fill(''),
       status: Array(ROWS_PER_COL).fill(''),
+      voiceStatus: Array(ROWS_PER_COL).fill(''),
       hadErrorInTrial: false
     }));
   }
@@ -1065,29 +1103,44 @@ function updateTimerUI() {
     const rowsList = document.createElement('div');
     rowsList.className = 'rows-list';
 
+    const hdrRow = document.createElement('div');
+    hdrRow.className = 'box-header-row';
+    hdrRow.innerHTML = `<span class="box-header-lbl">${lang === 'en' ? '⌨️ Key' : '⌨️ விசை'}</span><span class="box-header-lbl">${lang === 'en' ? '🎤 Voice' : '🎤 குரல்'}</span>`;
+    rowsList.appendChild(hdrRow);
+
     for (let r = 0; r < ROWS_PER_COL; r++) {
       const multiplier = col.start + r;
-      const isRowCorrect = state.status[r] === 'correct';
+      const keyDone = state.status[r] === 'correct';
+      const voiceDone = state.voiceStatus[r] === 'correct';
+      const isRowCorrect = keyDone && voiceDone;
       const isCurrentRow = !locked && r === activeRowIdx && !isRowCorrect;
+
+      const rowStatus = (state.status[r] === 'wrong' || state.voiceStatus[r] === 'wrong')
+        ? 'wrong'
+        : (isRowCorrect ? 'correct' : '');
 
       const rowDiv = document.createElement('div');
       rowDiv.className = 'eq-row'
         + (isCurrentRow ? ' current' : '')
-        + (state.status[r] ? ` ${state.status[r]}` : '');
+        + (rowStatus ? ` ${rowStatus}` : '');
 
       const eqText = document.createElement('span');
       eqText.className = 'eq-text';
       eqText.textContent = `${multiplier} × ${selectedTable} =`;
 
-      const input = document.createElement('input');
-      input.type = 'number';
-      input.inputMode = 'numeric';
-      input.className = 'inline-input';
-      input.id = `inp-${cIdx}-${r}`;
-      input.value = state.answers[r];
-      input.disabled = locked || isRowCorrect || r !== activeRowIdx;
-      input.setAttribute('onpaste', 'return false;');
-      input.addEventListener('focus', () => {
+      const inputsWrap = document.createElement('div');
+      inputsWrap.className = 'eq-inputs';
+
+      const keyInput = document.createElement('input');
+      keyInput.type = 'number';
+      keyInput.inputMode = 'numeric';
+      keyInput.className = 'inline-input';
+      keyInput.id = `inp-${cIdx}-${r}`;
+      keyInput.placeholder = lang === 'en' ? 'Key' : 'விசை';
+      keyInput.value = state.answers[r];
+      keyInput.disabled = locked || keyDone || r !== activeRowIdx;
+      keyInput.setAttribute('onpaste', 'return false;');
+      keyInput.addEventListener('focus', () => {
         if (!locked && !rowTransitioning && !isRowCorrect) {
           clearVoiceMemory(true);
           if (activeRowIdx !== r) {
@@ -1098,13 +1151,41 @@ function updateTimerUI() {
           }
         }
       });
-      input.addEventListener('input', (e) => handleInputValue(cIdx, r, multiplier, e.target.value, false, 'typed'));
-      input.addEventListener('keydown', (e) => {
+      keyInput.addEventListener('input', (e) => handleInputValue(cIdx, r, multiplier, e.target.value, false, 'typed'));
+      keyInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') handleInputValue(cIdx, r, multiplier, e.target.value, true, 'typed');
       });
 
+      const voiceInput = document.createElement('input');
+      voiceInput.type = 'number';
+      voiceInput.inputMode = 'numeric';
+      voiceInput.className = 'inline-input voice-box';
+      voiceInput.id = `vinp-${cIdx}-${r}`;
+      voiceInput.placeholder = lang === 'en' ? 'Mic' : 'குரல்';
+      voiceInput.value = state.voiceAnswers[r];
+      voiceInput.disabled = locked || voiceDone || r !== activeRowIdx;
+      voiceInput.setAttribute('onpaste', 'return false;');
+      voiceInput.addEventListener('focus', () => {
+        if (!locked && !rowTransitioning && !isRowCorrect) {
+          clearVoiceMemory(true);
+          if (activeRowIdx !== r) {
+            activeRowIdx = r;
+            highlightCurrentRow();
+            updateObjectsPanel(cIdx, multiplier);
+            speakQuestion(multiplier, selectedTable);
+          }
+        }
+      });
+      voiceInput.addEventListener('input', (e) => handleInputValue(cIdx, r, multiplier, e.target.value, false, 'voice'));
+      voiceInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') handleInputValue(cIdx, r, multiplier, e.target.value, true, 'voice');
+      });
+
+      inputsWrap.appendChild(keyInput);
+      inputsWrap.appendChild(voiceInput);
+
       rowDiv.appendChild(eqText);
-      rowDiv.appendChild(input);
+      rowDiv.appendChild(inputsWrap);
       rowsList.appendChild(rowDiv);
     }
 
@@ -1183,12 +1264,24 @@ function updateTimerUI() {
   }
 
   function highlightCurrentRow() {
+    const state = colState[activeCol];
+    if (!state) return;
+    const locked = levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS;
+
     for (let r = 0; r < ROWS_PER_COL; r++) {
-      const inp = document.getElementById(`inp-${activeCol}-${r}`);
-      if (inp && inp.parentElement) {
-        const isCorrect = colState[activeCol] && colState[activeCol].status[r] === 'correct';
-        inp.parentElement.classList.toggle('current', r === activeRowIdx && !isCorrect);
-        inp.disabled = levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS || isCorrect || r !== activeRowIdx;
+      const keyInp = document.getElementById(`inp-${activeCol}-${r}`);
+      const voiceInp = document.getElementById(`vinp-${activeCol}-${r}`);
+      const keyDone = state.status[r] === 'correct';
+      const voiceDone = state.voiceStatus[r] === 'correct';
+      const rowDone = keyDone && voiceDone;
+
+      if (keyInp) {
+        const rowEl = keyInp.closest('.eq-row');
+        if (rowEl) rowEl.classList.toggle('current', !locked && r === activeRowIdx && !rowDone);
+        keyInp.disabled = locked || keyDone || r !== activeRowIdx;
+      }
+      if (voiceInp) {
+        voiceInp.disabled = locked || voiceDone || r !== activeRowIdx;
       }
     }
   }
@@ -1197,70 +1290,80 @@ function updateTimerUI() {
     if (levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS) return;
     clearVoiceMemory(true);
     const mult = COLUMNS[activeCol].start + activeRowIdx;
-    const inp = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
-    if (inp && !inp.disabled) {
-      inp.focus();
-      updateObjectsPanel(activeCol, mult);
-      speakQuestion(mult, selectedTable);
+    const keyInp = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
+    if (keyInp && !keyInp.disabled) {
+      keyInp.focus();
     }
+    updateObjectsPanel(activeCol, mult);
+    speakQuestion(mult, selectedTable);
   }
 
   function handleInputValue(cIdx, r, multiplier, rawVal, forceCheck = false, source = 'typed') {
     if (cIdx !== activeCol || r !== activeRowIdx || levelSubmitted || timeExpired || rowTransitioning) return;
     const state = colState[cIdx];
-    if (state.status[r] === 'correct') return;
+    const isVoice = source === 'voice';
+    const currentStatus = isVoice ? state.voiceStatus[r] : state.status[r];
+    if (currentStatus === 'correct') return;
 
     const key = rowKey(cIdx, r);
     const trimmed = String(rawVal).trim();
     const correct = multiplier * selectedTable;
     const expectedStr = String(correct);
 
-    if (source === 'voice') {
-      if (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil) return;
-    }
+    if (isVoice && (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil)) return;
 
-    state.answers[r] = trimmed;
+    if (isVoice) state.voiceAnswers[r] = trimmed;
+    else state.answers[r] = trimmed;
+
     if (!forceCheck && trimmed.length < expectedStr.length) return;
 
-    const inp = document.getElementById(`inp-${cIdx}-${r}`);
-    const rowEl = inp ? inp.parentElement : null;
+    const targetInp = document.getElementById(`${isVoice ? 'vinp' : 'inp'}-${cIdx}-${r}`);
+    const rowEl = targetInp ? targetInp.closest('.eq-row') : null;
 
     if (Number(trimmed) === correct) {
       clearRowTimer(key);
-      rowTransitioning = true;
-      state.status[r] = 'correct';
-      state.answers[r] = String(correct);
-      if (inp) {
-        inp.value = String(correct);
-        inp.disabled = true;
-      }
-      if (rowEl) {
-        rowEl.classList.remove('wrong', 'current');
-        rowEl.classList.add('correct');
-      }
-      if (source === 'voice') {
+      if (isVoice) {
+        state.voiceStatus[r] = 'correct';
+        state.voiceAnswers[r] = String(correct);
         voiceLockedRowKey = key;
         voiceAcceptUntil = Date.now() + 550;
+      } else {
+        state.status[r] = 'correct';
+        state.answers[r] = String(correct);
+      }
+
+      if (targetInp) {
+        targetInp.value = String(correct);
+        targetInp.disabled = true;
       }
       playSuccess();
 
-      if (r < ROWS_PER_COL - 1) {
-        setTimeout(() => {
-          activeRowIdx = r + 1;
-          clearVoiceMemory(true);
-          rowTransitioning = false;
-          highlightCurrentRow();
-          focusCurrentRow();
-        }, 160);
-      } else {
-        setTimeout(() => {
-          clearVoiceMemory(true);
-          rowTransitioning = false;
-          finishColumnTrial();
-        }, 180);
+      const bothDone = state.status[r] === 'correct' && state.voiceStatus[r] === 'correct';
+      if (bothDone) {
+        rowTransitioning = true;
+        if (rowEl) {
+          rowEl.classList.remove('wrong', 'current');
+          rowEl.classList.add('correct');
+        }
+        if (r < ROWS_PER_COL - 1) {
+          setTimeout(() => {
+            activeRowIdx = r + 1;
+            clearVoiceMemory(true);
+            rowTransitioning = false;
+            highlightCurrentRow();
+            focusCurrentRow();
+          }, 160);
+        } else {
+          setTimeout(() => {
+            clearVoiceMemory(true);
+            rowTransitioning = false;
+            finishColumnTrial();
+          }, 180);
+        }
       }
     } else {
-      state.status[r] = 'wrong';
+      if (isVoice) state.voiceStatus[r] = 'wrong';
+      else state.status[r] = 'wrong';
       state.hadErrorInTrial = true;
       if (rowEl) {
         rowEl.classList.remove('correct');
@@ -1271,17 +1374,20 @@ function updateTimerUI() {
       clearRowTimer(key);
       const t = setTimeout(() => {
         clearTimers.delete(key);
-        if (state.status[r] === 'wrong') {
+        if (isVoice && state.voiceStatus[r] === 'wrong') {
+          state.voiceAnswers[r] = '';
+          state.voiceStatus[r] = '';
+          clearVoiceMemory(true);
+          if (targetInp) targetInp.value = '';
+        } else if (!isVoice && state.status[r] === 'wrong') {
           state.answers[r] = '';
           state.status[r] = '';
-          clearVoiceMemory(true);
-          const freshInp = document.getElementById(`inp-${cIdx}-${r}`);
-          if (freshInp) {
-            freshInp.value = '';
-            freshInp.parentElement.classList.remove('wrong');
-            freshInp.focus();
+          if (targetInp) {
+            targetInp.value = '';
+            targetInp.focus();
           }
         }
+        if (rowEl) rowEl.classList.remove('wrong');
       }, 350);
       clearTimers.set(key, t);
     }
@@ -1289,7 +1395,9 @@ function updateTimerUI() {
 
   async function finishColumnTrial() {
     const state = colState[activeCol];
-    const allCorrect = state.status.every(s => s === 'correct') && !state.hadErrorInTrial;
+    const allCorrect = state.status.every(s => s === 'correct')
+      && state.voiceStatus.every(s => s === 'correct')
+      && !state.hadErrorInTrial;
     if (!allCorrect) {
       playError();
       resetBoardForNextTrial();
@@ -1394,7 +1502,6 @@ function updateTimerUI() {
     rec.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
 
     rec.onresult = (event) => {
-      // Ignore any audio captured while TTS is speaking or cooling down
       if (
         isTtsSpeaking ||
         Date.now() < ttsSpeakingUntil ||
@@ -1416,7 +1523,7 @@ function updateTimerUI() {
 
       const r = activeRowIdx;
       const state = colState[activeCol];
-      if (!state || state.status[r] === 'correct') return;
+      if (!state || state.voiceStatus[r] === 'correct') return;
 
       const key = rowKey(activeCol, r);
       if (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil) return;
@@ -1426,9 +1533,9 @@ function updateTimerUI() {
       const correct = mult * selectedTable;
 
       if (Number(spokenNum) === correct || latest.isFinal) {
-        const inp = document.getElementById(`inp-${activeCol}-${r}`);
-        if (inp && !inp.disabled) {
-          inp.value = spokenNum;
+        const vinp = document.getElementById(`vinp-${activeCol}-${r}`);
+        if (vinp && !vinp.disabled) {
+          vinp.value = spokenNum;
           handleInputValue(activeCol, r, mult, spokenNum, latest.isFinal || Number(spokenNum) === correct, 'voice');
         }
       }
@@ -1588,3 +1695,4 @@ function updateTimerUI() {
 </script>
 </body>
 </html>
+
