@@ -584,6 +584,28 @@
   let syncMessage = '';
   let audioCtx = null;
 
+  // Guards against duplicate/spillover voice writes & auto-clear races
+  let rowTransitioning = false;
+  let voiceLockedRowKey = '';
+  let voiceAcceptUntil = 0;
+  const clearTimers = new Map();
+
+  function rowKey(cIdx, r) {
+    return `${currentLevel}:${selectedTable}:${trialsCompletedInLevel}:${cIdx}:${r}`;
+  }
+
+  function clearRowTimer(key) {
+    if (clearTimers.has(key)) {
+      clearTimeout(clearTimers.get(key));
+      clearTimers.delete(key);
+    }
+  }
+
+  function clearAllRowTimers() {
+    clearTimers.forEach(t => clearTimeout(t));
+    clearTimers.clear();
+  }
+
   function playTone(freq, type = 'sine', duration = 0.12) {
     try {
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -695,6 +717,7 @@
 
   function logoutSession() {
     stopTimer();
+    clearAllRowTimers();
     if (micEnabled && recognition) {
       micEnabled = false;
       try { recognition.stop(); } catch (e) {}
@@ -769,6 +792,7 @@
   // --- Lobby Flow ---
   function openLobbyView() {
     stopTimer();
+    clearAllRowTimers();
     setView('lobby');
     if (session) {
       document.getElementById('pName').textContent = session.name;
@@ -859,6 +883,10 @@
 
   // --- Level Gameplay ---
   function startLevel(lvl) {
+    clearAllRowTimers();
+    rowTransitioning = false;
+    voiceLockedRowKey = '';
+
     currentLevel = lvl;
     const cfg = LEVEL_CONFIG[lvl];
     const p = serverProgress[lvl] || { trialsCompleted: 0, submitted: false, usedSec: 0 };
@@ -935,6 +963,9 @@
   }
 
   function resetBoardForNextTrial() {
+    clearAllRowTimers();
+    rowTransitioning = false;
+    voiceLockedRowKey = '';
     activeCol = 0;
     activeRowIdx = 0;
     initColState();
@@ -1007,7 +1038,8 @@
 
     for (let r = 0; r < ROWS_PER_COL; r++) {
       const multiplier = col.start + r;
-      const isCurrentRow = !locked && r === activeRowIdx;
+      const isRowCorrect = state.status[r] === 'correct';
+      const isCurrentRow = !locked && r === activeRowIdx && !isRowCorrect;
 
       const rowDiv = document.createElement('div');
       rowDiv.className = 'eq-row'
@@ -1024,19 +1056,20 @@
       input.className = 'inline-input';
       input.id = `inp-${cIdx}-${r}`;
       input.value = state.answers[r];
-      input.disabled = locked;
+      // Ensure only the active unanswered row is editable; solved rows stay locked with their answer
+      input.disabled = locked || isRowCorrect || r !== activeRowIdx;
       input.setAttribute('onpaste', 'return false;');
       input.addEventListener('focus', () => {
-        if (!locked && activeRowIdx !== r) {
+        if (!locked && !rowTransitioning && !isRowCorrect && activeRowIdx !== r) {
           activeRowIdx = r;
           highlightCurrentRow();
           updateObjectsPanel(cIdx, multiplier);
           speakQuestion(multiplier, selectedTable);
         }
       });
-      input.addEventListener('input', (e) => handleInputValue(cIdx, r, multiplier, e.target.value));
+      input.addEventListener('input', (e) => handleInputValue(cIdx, r, multiplier, e.target.value, false, 'typed'));
       input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') handleInputValue(cIdx, r, multiplier, e.target.value, true);
+        if (e.key === 'Enter') handleInputValue(cIdx, r, multiplier, e.target.value, true, 'typed');
       });
 
       rowDiv.appendChild(eqText);
@@ -1121,7 +1154,11 @@
   function highlightCurrentRow() {
     for (let r = 0; r < ROWS_PER_COL; r++) {
       const inp = document.getElementById(`inp-${activeCol}-${r}`);
-      if (inp && inp.parentElement) inp.parentElement.classList.toggle('current', r === activeRowIdx);
+      if (inp && inp.parentElement) {
+        const isCorrect = colState[activeCol] && colState[activeCol].status[r] === 'correct';
+        inp.parentElement.classList.toggle('current', r === activeRowIdx && !isCorrect);
+        inp.disabled = levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS || isCorrect || r !== activeRowIdx;
+      }
     }
   }
 
@@ -1129,46 +1166,91 @@
     if (levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS) return;
     const mult = COLUMNS[activeCol].start + activeRowIdx;
     const inp = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
-    if (inp) {
+    if (inp && !inp.disabled) {
       inp.focus();
       updateObjectsPanel(activeCol, mult);
       speakQuestion(mult, selectedTable);
     }
   }
 
-  function handleInputValue(cIdx, r, multiplier, rawVal, forceCheck = false) {
-    if (cIdx !== activeCol || levelSubmitted || timeExpired) return;
+  function handleInputValue(cIdx, r, multiplier, rawVal, forceCheck = false, source = 'typed') {
+    if (cIdx !== activeCol || r !== activeRowIdx || levelSubmitted || timeExpired || rowTransitioning) return;
     const state = colState[cIdx];
-    const trimmed = String(rawVal).trim();
-    state.answers[r] = trimmed;
+    if (state.status[r] === 'correct') return;
 
+    const key = rowKey(cIdx, r);
+    const trimmed = String(rawVal).trim();
     const correct = multiplier * selectedTable;
     const expectedStr = String(correct);
+
+    // For voice, ignore trailing/duplicate transcripts once this row has accepted a voice answer
+    if (source === 'voice') {
+      if (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil) return;
+    }
+
+    state.answers[r] = trimmed;
     if (!forceCheck && trimmed.length < expectedStr.length) return;
 
     const inp = document.getElementById(`inp-${cIdx}-${r}`);
     const rowEl = inp ? inp.parentElement : null;
 
     if (Number(trimmed) === correct) {
+      clearRowTimer(key);
+      rowTransitioning = true;
       state.status[r] = 'correct';
-      if (rowEl) { rowEl.classList.remove('wrong', 'current'); rowEl.classList.add('correct'); }
+      state.answers[r] = String(correct);
+      if (inp) {
+        inp.value = String(correct);
+        inp.disabled = true;
+      }
+      if (rowEl) {
+        rowEl.classList.remove('wrong', 'current');
+        rowEl.classList.add('correct');
+      }
+      if (source === 'voice') {
+        voiceLockedRowKey = key;
+        voiceAcceptUntil = Date.now() + 550;
+      }
       playSuccess();
 
       if (r < ROWS_PER_COL - 1) {
-        activeRowIdx = r + 1;
-        setTimeout(() => { highlightCurrentRow(); focusCurrentRow(); }, 120);
+        setTimeout(() => {
+          activeRowIdx = r + 1;
+          voiceLockedRowKey = '';
+          rowTransitioning = false;
+          highlightCurrentRow();
+          focusCurrentRow();
+        }, 160);
       } else {
-        finishColumnTrial();
+        setTimeout(() => {
+          voiceLockedRowKey = '';
+          rowTransitioning = false;
+          finishColumnTrial();
+        }, 180);
       }
     } else {
       state.status[r] = 'wrong';
       state.hadErrorInTrial = true;
-      if (rowEl) { rowEl.classList.remove('correct'); rowEl.classList.add('wrong'); }
+      if (rowEl) {
+        rowEl.classList.remove('correct');
+        rowEl.classList.add('wrong');
+      }
       playError();
-      setTimeout(() => {
-        state.answers[r] = '';
-        if (inp) inp.value = '';
-      }, 300);
+
+      clearRowTimer(key);
+      const t = setTimeout(() => {
+        clearTimers.delete(key);
+        if (state.status[r] === 'wrong') {
+          state.answers[r] = '';
+          state.status[r] = '';
+          const freshInp = document.getElementById(`inp-${cIdx}-${r}`);
+          if (freshInp) {
+            freshInp.value = '';
+            freshInp.parentElement.classList.remove('wrong');
+          }
+        }
+      }, 350);
+      clearTimers.set(key, t);
     }
   }
 
@@ -1185,6 +1267,7 @@
     if (activeCol < COLUMNS.length - 1) {
       activeCol++;
       activeRowIdx = 0;
+      voiceLockedRowKey = '';
       playSuccess();
       setTimeout(() => { renderBoard(); focusCurrentRow(); }, 250);
       return;
@@ -1273,19 +1356,33 @@
     rec.interimResults = true;
     rec.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
     rec.onresult = (event) => {
+      if (currentView !== 'game' || levelSubmitted || timeExpired || rowTransitioning) return;
       const latest = event.results[event.results.length - 1];
       const transcript = latest[0].transcript.trim();
       lastVoiceText = transcript;
       const chip = document.getElementById('activeVoiceChip');
       if (chip) chip.lastElementChild.textContent = transcript;
+
       const match = transcript.match(/\d+/);
-      if (match && currentView === 'game' && !levelSubmitted && !timeExpired) {
-        const spokenNum = match[0];
-        const mult = COLUMNS[activeCol].start + activeRowIdx;
-        const inp = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
-        if (inp) {
+      if (!match) return;
+
+      const r = activeRowIdx;
+      const state = colState[activeCol];
+      if (!state || state.status[r] === 'correct') return;
+
+      const key = rowKey(activeCol, r);
+      if (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil) return;
+
+      const spokenNum = match[0];
+      const mult = COLUMNS[activeCol].start + r;
+      const correct = mult * selectedTable;
+
+      // Only apply voice if it matches the current row's answer (or is a final utterance)
+      if (Number(spokenNum) === correct || latest.isFinal) {
+        const inp = document.getElementById(`inp-${activeCol}-${r}`);
+        if (inp && !inp.disabled) {
           inp.value = spokenNum;
-          handleInputValue(activeCol, activeRowIdx, mult, spokenNum, latest.isFinal);
+          handleInputValue(activeCol, r, mult, spokenNum, latest.isFinal || Number(spokenNum) === correct, 'voice');
         }
       }
     };
