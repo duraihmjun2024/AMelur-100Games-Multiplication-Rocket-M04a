@@ -577,6 +577,7 @@
   // Speech & Audio
   let recognition = null;
   let micEnabled = true;
+  let isTtsSpeaking = false;
   let lastVoiceText = '';
   let syncMessage = '';
   let audioCtx = null;
@@ -710,6 +711,9 @@
         : `நிலை ${currentLevel} (${cfg.range})`;
       ensureMicOn();
     } else {
+      isTtsSpeaking = false;
+      try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+      if (recognition) { try { recognition.stop(); } catch (e) {} }
       document.getElementById('uiTitle').textContent = lang === 'en'
         ? 'Multiplication Rocket'
         : 'பெருக்கல் ராக்கெட்';
@@ -1363,31 +1367,9 @@
 
   // --- Speech Recognition & TTS ---
   function parseSpokenNumber(text) {
-    const clean = String(text || '').toLowerCase().trim();
+    const clean = String(text || '').trim();
     const digitMatch = clean.match(/\d+/);
-    if (digitMatch) return digitMatch[0];
-
-    const words = {
-      zero: 0, oh: 0, one: 1, two: 2, to: 2, too: 2, three: 3, four: 4, for: 4,
-      five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
-      eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15,
-      sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
-      twenty: 20, thirty: 30, forty: 40, fifty: 50,
-      sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100
-    };
-
-    const tokens = clean.replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean);
-    for (let i = tokens.length - 1; i >= 0; i--) {
-      const w = tokens[i];
-      if (words[w] !== undefined) {
-        let val = words[w];
-        if (i > 0 && words[tokens[i - 1]] !== undefined && words[tokens[i - 1]] >= 20 && words[tokens[i - 1]] < 100 && val < 10) {
-          val = words[tokens[i - 1]] + val;
-        }
-        return String(val);
-      }
-    }
-    return '';
+    return digitMatch ? digitMatch[0] : '';
   }
 
   function initContinuousMic() {
@@ -1398,7 +1380,7 @@
     rec.interimResults = true;
     rec.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
     rec.onresult = (event) => {
-      if (currentView !== 'game' || levelSubmitted || timeExpired || rowTransitioning) return;
+      if (currentView !== 'game' || levelSubmitted || timeExpired || rowTransitioning || isTtsSpeaking) return;
       const genAtStart = voiceGeneration;
       const latest = event.results[event.results.length - 1];
       const transcript = latest[0].transcript.trim();
@@ -1429,12 +1411,12 @@
       }
     };
     rec.onend = () => {
-      if (currentView === 'game' && micEnabled) {
+      if (currentView === 'game' && micEnabled && !isTtsSpeaking) {
         try { rec.start(); } catch (e) {}
       }
     };
     rec.onerror = () => {
-      if (currentView === 'game' && micEnabled) {
+      if (currentView === 'game' && micEnabled && !isTtsSpeaking) {
         try { rec.start(); } catch (e) {}
       }
       updateMicButtonUI();
@@ -1445,7 +1427,7 @@
   function ensureMicOn() {
     micEnabled = true;
     if (!recognition) recognition = initContinuousMic();
-    if (recognition) {
+    if (recognition && !isTtsSpeaking) {
       try { recognition.lang = lang === 'en' ? 'en-IN' : 'ta-IN'; recognition.start(); } catch (e) {}
     }
     updateMicButtonUI();
@@ -1454,8 +1436,8 @@
   function updateMicButtonUI() {
     const btn = document.getElementById('micBtn');
     const lbl = document.getElementById('micLabel');
-    btn.classList.toggle('listening', micEnabled);
-    lbl.textContent = lang === 'en' ? 'Mic On' : 'கேட்கிறது';
+    btn.classList.toggle('listening', micEnabled && !isTtsSpeaking);
+    lbl.textContent = isTtsSpeaking ? (lang === 'en' ? 'Speaking' : 'பேசுகிறது') : (lang === 'en' ? 'Mic On' : 'கேட்கிறது');
     const chip = document.getElementById('activeVoiceChip');
     if (chip && chip.firstElementChild) chip.firstElementChild.textContent = `🎤 ${lbl.textContent}`;
   }
@@ -1464,11 +1446,27 @@
     if (!('speechSynthesis' in window)) return;
     try {
       window.speechSynthesis.cancel();
+      isTtsSpeaking = true;
+      clearVoiceMemory();
+      if (recognition) { try { recognition.stop(); } catch (e) {} }
+      updateMicButtonUI();
+
       const text = lang === 'en' ? `${multiplier} times ${table}` : `${multiplier} ${table}`;
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
+      utter.onend = utter.onerror = () => {
+        isTtsSpeaking = false;
+        clearVoiceMemory();
+        updateMicButtonUI();
+        if (currentView === 'game' && micEnabled && recognition) {
+          try { recognition.start(); } catch (e) {}
+        }
+      };
       window.speechSynthesis.speak(utter);
-    } catch (e) {}
+    } catch (e) {
+      isTtsSpeaking = false;
+      updateMicButtonUI();
+    }
   }
 
   function toggleVisuals() {
@@ -1517,15 +1515,14 @@
     else document.exitFullscreen().catch(() => {});
   }
 
-  window.onload = async function () {
+  window.onload = function () {
+    localStorage.removeItem(SESSION_KEY);
+    session = null;
+    serverProgress = {};
     micEnabled = true;
-    const saved = loadSession();
-    if (saved && saved.email && saved.sessionToken) {
-      session = saved;
-      openLobbyView();
-    } else {
-      setView('auth');
-    }
+    isTtsSpeaking = false;
+    setView('auth');
+    backToEmail();
   };
 </script>
 </body>
