@@ -587,7 +587,6 @@
   let audioCtx = null;
   let ttsSpeaking = false;
   let ttsCooldownUntil = 0;
-  let ttsRestartTimer = null;
 
   // Guards against duplicate/spillover voice writes & auto-clear races
   let rowTransitioning = false;
@@ -622,32 +621,6 @@
     return t.includes('times') || t.includes('மடங்கு') || t.includes('into');
   }
 
-  function pauseMicForTts() {
-    if (ttsRestartTimer) {
-      clearTimeout(ttsRestartTimer);
-      ttsRestartTimer = null;
-    }
-    ttsSpeaking = true;
-    if (micEnabled && recognition) {
-      try { recognition.abort(); } catch (e) {}
-    }
-  }
-
-  function resumeMicAfterTts() {
-    ttsSpeaking = false;
-    ttsCooldownUntil = Date.now() + 500;
-    if (ttsRestartTimer) clearTimeout(ttsRestartTimer);
-    ttsRestartTimer = setTimeout(() => {
-      ttsRestartTimer = null;
-      if (micEnabled && currentView === 'game' && !levelSubmitted && !timeExpired && !ttsSpeaking) {
-        try {
-          recognition.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
-          recognition.start();
-        } catch (e) {}
-      }
-    }, 500);
-  }
-
   function playTone(freq, type = 'sine', duration = 0.12) {
     try {
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -663,11 +636,6 @@
       osc.start();
       osc.stop(audioCtx.currentTime + duration);
     } catch (e) {}
-  }
-  function playSuccess() {
-    playTone(523.25, 'triangle', 0.1);
-    setTimeout(() => playTone(659.25, 'triangle', 0.1), 80);
-    setTimeout(() => playTone(783.99, 'triangle', 0.16), 160);
   }
   function playError() { playTone(210, 'sawtooth', 0.22); }
 
@@ -760,10 +728,6 @@
   function logoutSession() {
     stopTimer();
     clearAllRowTimers();
-    if (ttsRestartTimer) {
-      clearTimeout(ttsRestartTimer);
-      ttsRestartTimer = null;
-    }
     if (micEnabled && recognition) {
       micEnabled = false;
       try { recognition.stop(); } catch (e) {}
@@ -1259,7 +1223,6 @@
         voiceLockedRowKey = key;
         voiceAcceptUntil = Date.now() + 550;
       }
-      playSuccess();
 
       if (r < ROWS_PER_COL - 1) {
         setTimeout(() => {
@@ -1316,7 +1279,6 @@
       activeCol++;
       activeRowIdx = 0;
       voiceLockedRowKey = '';
-      playSuccess();
       setTimeout(() => { renderBoard(); focusCurrentRow(); }, 250);
       return;
     }
@@ -1342,7 +1304,6 @@
         if (res.progress) serverProgress = res.progress;
         trialsCompletedInLevel = Number(res.trialsInLevel || trialsCompletedInLevel + 1);
         syncMessage = res.message || `Trial ${trialsCompletedInLevel}/3 saved.`;
-        playSuccess();
       } else {
         syncMessage = res.message || 'Save failed.';
         playError();
@@ -1382,7 +1343,6 @@
         levelSubmitted = true;
         stopTimer();
         syncMessage = lang === 'en' ? `Level ${currentLevel} submitted (Locked)!` : `நிலை ${currentLevel} சமர்ப்பிக்கப்பட்டது!`;
-        playSuccess();
       } else {
         syncMessage = res.message || 'Submit failed.';
       }
@@ -1435,7 +1395,7 @@
         }
       }
     };
-    rec.onend = () => { if (micEnabled && !ttsSpeaking) { try { rec.start(); } catch (e) {} } };
+    rec.onend = () => { if (micEnabled) { try { rec.start(); } catch (e) {} } };
     rec.onerror = (e) => { if (e.error === 'not-allowed') { micEnabled = false; updateMicButtonUI(); } };
     return rec;
   }
@@ -1448,10 +1408,6 @@
       try { recognition.lang = lang === 'en' ? 'en-IN' : 'ta-IN'; recognition.start(); } catch (e) {}
     } else {
       micEnabled = false;
-      if (ttsRestartTimer) {
-        clearTimeout(ttsRestartTimer);
-        ttsRestartTimer = null;
-      }
       if (recognition) { try { recognition.stop(); } catch (e) {} }
     }
     updateMicButtonUI();
@@ -1473,19 +1429,20 @@
       const text = lang === 'en' ? `${multiplier} times ${table}` : `${multiplier} ${table}`;
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
-      pauseMicForTts();
       utter.onstart = () => {
-        pauseMicForTts();
+        ttsSpeaking = true;
       };
       utter.onend = () => {
-        resumeMicAfterTts();
+        ttsSpeaking = false;
+        ttsCooldownUntil = Date.now() + 250;
       };
       utter.onerror = () => {
-        resumeMicAfterTts();
+        ttsSpeaking = false;
+        ttsCooldownUntil = Date.now() + 250;
       };
       window.speechSynthesis.speak(utter);
     } catch (e) {
-      resumeMicAfterTts();
+      ttsSpeaking = false;
     }
   }
 
