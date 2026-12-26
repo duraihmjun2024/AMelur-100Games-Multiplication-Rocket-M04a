@@ -467,7 +467,7 @@
 
     <div class="toolbar-actions">
       <button class="icon-btn hidden" id="btnSubmitLevel" onclick="submitLevel()" disabled>📤 <span id="lblSubmit">Submit</span></button>
-      <button class="icon-btn hidden" id="micBtn" onclick="toggleContinuousMic()">🎤 <span id="micLabel">Mic Off</span></button>
+      <button class="icon-btn listening hidden" id="micBtn" onclick="ensureMicOn()">🎤 <span id="micLabel">Mic On</span></button>
       <button class="icon-btn active hidden" id="btnHint" onclick="toggleVisuals()">👁️ <span id="lblHint">Dots</span></button>
       <button class="icon-btn" id="btnLang" onclick="toggleLang()">தமிழ்</button>
       <button class="icon-btn" onclick="goFullscreen()" title="Fullscreen">⛶</button>
@@ -525,9 +525,6 @@
   <main class="columns-grid hidden" id="gameView"></main>
 </div>
 
-
-
-
 <script>
   const API_URL = 'https://script.google.com/macros/s/AKfycbwgYpri4_sW3oT5cnbsUL1PO273siFCjY7CpYfdM2oDAQNF4CarMkFlRT_TXlnkr7E/exec';
   const SESSION_KEY = 'mr_otp_session_v1';
@@ -579,7 +576,7 @@
 
   // Speech & Audio
   let recognition = null;
-  let micEnabled = true; // Microphone mode is ON by default; it is never toggled OFF.
+  let micEnabled = true;
   let lastVoiceText = '';
   let syncMessage = '';
   let audioCtx = null;
@@ -588,10 +585,20 @@
   let rowTransitioning = false;
   let voiceLockedRowKey = '';
   let voiceAcceptUntil = 0;
+  let voiceGeneration = 0;
   const clearTimers = new Map();
 
   function rowKey(cIdx, r) {
     return `${currentLevel}:${selectedTable}:${trialsCompletedInLevel}:${cIdx}:${r}`;
+  }
+
+  function clearVoiceMemory() {
+    voiceGeneration++;
+    lastVoiceText = '';
+    voiceLockedRowKey = '';
+    voiceAcceptUntil = 0;
+    const chip = document.getElementById('activeVoiceChip');
+    if (chip && chip.lastElementChild) chip.lastElementChild.textContent = '';
   }
 
   function clearRowTimer(key) {
@@ -701,6 +708,7 @@
       document.getElementById('uiTitle').textContent = lang === 'en'
         ? `L${currentLevel} (${cfg.range})`
         : `நிலை ${currentLevel} (${cfg.range})`;
+      ensureMicOn();
     } else {
       document.getElementById('uiTitle').textContent = lang === 'en'
         ? 'Multiplication Rocket'
@@ -718,10 +726,7 @@
   function logoutSession() {
     stopTimer();
     clearAllRowTimers();
-    if (micEnabled && recognition) {
-      micEnabled = false;
-      try { recognition.stop(); } catch (e) {}
-    }
+    clearVoiceMemory();
     localStorage.removeItem(SESSION_KEY);
     session = null;
     serverProgress = {};
@@ -793,6 +798,7 @@
   function openLobbyView() {
     stopTimer();
     clearAllRowTimers();
+    clearVoiceMemory();
     setView('lobby');
     if (session) {
       document.getElementById('pName').textContent = session.name;
@@ -884,8 +890,9 @@
   // --- Level Gameplay ---
   function startLevel(lvl) {
     clearAllRowTimers();
+    clearVoiceMemory();
     rowTransitioning = false;
-    voiceLockedRowKey = '';
+    micEnabled = true;
 
     currentLevel = lvl;
     const cfg = LEVEL_CONFIG[lvl];
@@ -900,7 +907,6 @@
     syncMessage = '';
 
     setView('game');
-    micEnabled = true;
     initTableDropdown();
     initColState();
     activeCol = 0;
@@ -908,7 +914,6 @@
     updateSubmitButtonUI();
     updateTimerUI();
     renderBoard();
-    ensureContinuousMic();
 
     if (!levelSubmitted && !timeExpired) {
       startCountdown();
@@ -966,8 +971,8 @@
 
   function resetBoardForNextTrial() {
     clearAllRowTimers();
+    clearVoiceMemory();
     rowTransitioning = false;
-    voiceLockedRowKey = '';
     activeCol = 0;
     activeRowIdx = 0;
     initColState();
@@ -1064,6 +1069,7 @@
       input.addEventListener('focus', () => {
         if (!locked && !rowTransitioning && !isRowCorrect && activeRowIdx !== r) {
           activeRowIdx = r;
+          clearVoiceMemory();
           highlightCurrentRow();
           updateObjectsPanel(cIdx, multiplier);
           speakQuestion(multiplier, selectedTable);
@@ -1089,7 +1095,7 @@
     const chip = document.createElement('div');
     chip.className = 'voice-chip';
     chip.id = 'activeVoiceChip';
-    chip.innerHTML = `<span>🎤 ${micEnabled ? (lang === 'en' ? 'Listening' : 'கேட்கிறது') : (lang === 'en' ? 'Mic Off' : 'மைக் அணை')}</span><span>${lastVoiceText}</span>`;
+    chip.innerHTML = `<span>🎤 ${lang === 'en' ? 'Mic On' : 'கேட்கிறது'}</span><span>${lastVoiceText}</span>`;
     card.appendChild(chip);
 
     grid.appendChild(card);
@@ -1164,28 +1170,20 @@
     }
   }
 
-  function clearVoiceMemoryForNewAnswer() {
-    lastVoiceText = '';
-    const chip = document.getElementById('activeVoiceChip');
-    if (chip && chip.lastElementChild) chip.lastElementChild.textContent = '';
-
-    // Restart recognition so interim/final results from the previous answer
-    // cannot spill into the newly focused answer box.
-    if (micEnabled && recognition) {
-      try { recognition.stop(); } catch (e) {}
-    }
-  }
-
   function focusCurrentRow() {
     if (levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS) return;
     const mult = COLUMNS[activeCol].start + activeRowIdx;
     const inp = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
     if (inp && !inp.disabled) {
-      clearVoiceMemoryForNewAnswer();
       inp.focus();
+      try {
+        const len = String(inp.value || '').length;
+        inp.setSelectionRange(len, len);
+      } catch (e) {}
       updateObjectsPanel(activeCol, mult);
       speakQuestion(mult, selectedTable);
     }
+    ensureMicOn();
   }
 
   function handleInputValue(cIdx, r, multiplier, rawVal, forceCheck = false, source = 'typed') {
@@ -1231,14 +1229,14 @@
       if (r < ROWS_PER_COL - 1) {
         setTimeout(() => {
           activeRowIdx = r + 1;
-          voiceLockedRowKey = '';
+          clearVoiceMemory();
           rowTransitioning = false;
           highlightCurrentRow();
           focusCurrentRow();
         }, 160);
       } else {
         setTimeout(() => {
-          voiceLockedRowKey = '';
+          clearVoiceMemory();
           rowTransitioning = false;
           finishColumnTrial();
         }, 180);
@@ -1262,6 +1260,7 @@
           if (freshInp) {
             freshInp.value = '';
             freshInp.parentElement.classList.remove('wrong');
+            if (!freshInp.disabled) freshInp.focus();
           }
         }
       }, 350);
@@ -1282,7 +1281,7 @@
     if (activeCol < COLUMNS.length - 1) {
       activeCol++;
       activeRowIdx = 0;
-      voiceLockedRowKey = '';
+      clearVoiceMemory();
       playSuccess();
       setTimeout(() => { renderBoard(); focusCurrentRow(); }, 250);
       return;
@@ -1372,11 +1371,12 @@
     rec.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
     rec.onresult = (event) => {
       if (currentView !== 'game' || levelSubmitted || timeExpired || rowTransitioning) return;
+      const genAtStart = voiceGeneration;
       const latest = event.results[event.results.length - 1];
       const transcript = latest[0].transcript.trim();
       lastVoiceText = transcript;
       const chip = document.getElementById('activeVoiceChip');
-      if (chip) chip.lastElementChild.textContent = transcript;
+      if (chip && chip.lastElementChild) chip.lastElementChild.textContent = transcript;
 
       const match = transcript.match(/\d+/);
       if (!match) return;
@@ -1386,7 +1386,7 @@
       if (!state || state.status[r] === 'correct') return;
 
       const key = rowKey(activeCol, r);
-      if (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil) return;
+      if (genAtStart !== voiceGeneration || voiceLockedRowKey === key || Date.now() < voiceAcceptUntil) return;
 
       const spokenNum = match[0];
       const mult = COLUMNS[activeCol].start + r;
@@ -1401,47 +1401,36 @@
         }
       }
     };
-    rec.onend = () => { if (micEnabled) { try { rec.start(); } catch (e) {} } };
-    rec.onerror = (e) => {
-      if (e.error === 'not-allowed') {
-        micEnabled = true;
-        const lbl = document.getElementById('micLabel');
-        if (lbl) lbl.textContent = lang === 'en' ? 'Allow Mic' : 'மைக் அனுமதி';
-        updateMicButtonUI();
+    rec.onend = () => {
+      if (currentView === 'game' && micEnabled) {
+        try { rec.start(); } catch (e) {}
       }
+    };
+    rec.onerror = () => {
+      if (currentView === 'game' && micEnabled) {
+        try { rec.start(); } catch (e) {}
+      }
+      updateMicButtonUI();
     };
     return rec;
   }
 
-  function ensureContinuousMic() {
-    // Keep the game in microphone-ON mode. Browser permission may still
-    // require the user's first interaction with the game.
+  function ensureMicOn() {
     micEnabled = true;
     if (!recognition) recognition = initContinuousMic();
     if (recognition) {
-      try {
-        recognition.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
-        recognition.start();
-      } catch (e) {
-        // It may already be starting/listening; onend will retry if needed.
-      }
+      try { recognition.lang = lang === 'en' ? 'en-IN' : 'ta-IN'; recognition.start(); } catch (e) {}
     }
     updateMicButtonUI();
-  }
-
-  function toggleContinuousMic() {
-    // The microphone control is now an ON/retry control only; it cannot turn
-    // microphone mode OFF.
-    ensureContinuousMic();
   }
 
   function updateMicButtonUI() {
     const btn = document.getElementById('micBtn');
     const lbl = document.getElementById('micLabel');
     btn.classList.toggle('listening', micEnabled);
-    lbl.textContent = lang === 'en' ? 'Mic On' : 'மைக் இயக்கு';
+    lbl.textContent = lang === 'en' ? 'Mic On' : 'கேட்கிறது';
     const chip = document.getElementById('activeVoiceChip');
-    if (chip) chip.firstElementChild.textContent = `🎤 ${lbl.textContent}`;
+    if (chip && chip.firstElementChild) chip.firstElementChild.textContent = `🎤 ${lbl.textContent}`;
   }
 
   function speakQuestion(multiplier, table) {
@@ -1502,6 +1491,7 @@
   }
 
   window.onload = async function () {
+    micEnabled = true;
     const saved = loadSession();
     if (saved && saved.email && saved.sessionToken) {
       session = saved;
