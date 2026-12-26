@@ -579,18 +579,15 @@
 
   // Speech & Audio
   let recognition = null;
-  let micEnabled = false;
-  let micRunning = false;
-  let ttsMutedUntil = 0;
+  let micEnabled = true; // Microphone mode is ON by default; it is never toggled OFF.
   let lastVoiceText = '';
   let syncMessage = '';
   let audioCtx = null;
 
-  // Memory guards
+  // Guards against duplicate/spillover voice writes & auto-clear races
   let rowTransitioning = false;
   let voiceLockedRowKey = '';
   let voiceAcceptUntil = 0;
-  let minResultIdx = 0;
   const clearTimers = new Map();
 
   function rowKey(cIdx, r) {
@@ -607,15 +604,6 @@
   function clearAllRowTimers() {
     clearTimers.forEach(t => clearTimeout(t));
     clearTimers.clear();
-  }
-
-  function clearVoiceMemory(cooldownMs = 120) {
-    clearAllRowTimers();
-    lastVoiceText = '';
-    voiceLockedRowKey = '';
-    voiceAcceptUntil = Date.now() + cooldownMs;
-    const chip = document.getElementById('activeVoiceChip');
-    if (chip && chip.lastElementChild) chip.lastElementChild.textContent = '';
   }
 
   function playTone(freq, type = 'sine', duration = 0.12) {
@@ -673,9 +661,6 @@
       return raw ? JSON.parse(raw) : null;
     } catch (e) { return null; }
   }
-  function hasValidSession() {
-    return !!(session && session.email && session.sessionToken);
-  }
 
   function stopTimer() {
     if (timerInterval) {
@@ -694,10 +679,6 @@
 
   // --- View Switching ---
   function setView(view) {
-    if ((view === 'lobby' || view === 'game') && !hasValidSession()) {
-      view = 'auth';
-    }
-
     currentView = view;
     const isAuth = view === 'auth';
     const isLobby = view === 'lobby';
@@ -727,17 +708,7 @@
     }
   }
 
-  // --- Auth Flow (Mandatory Gmail OTP) ---
-  function showOtpStep() {
-    document.getElementById('stepEmail').classList.add('hidden');
-    document.getElementById('stepOtp').classList.remove('hidden');
-    const otpInp = document.getElementById('inpOtp');
-    if (otpInp) {
-      otpInp.value = '';
-      setTimeout(() => otpInp.focus(), 50);
-    }
-  }
-
+  // --- Auth Flow ---
   function backToEmail() {
     document.getElementById('stepOtp').classList.add('hidden');
     document.getElementById('stepEmail').classList.remove('hidden');
@@ -746,10 +717,11 @@
 
   function logoutSession() {
     stopTimer();
-    clearVoiceMemory(0);
-    micEnabled = false;
-    micRunning = false;
-    if (recognition) { try { recognition.abort(); } catch (e) {} }
+    clearAllRowTimers();
+    if (micEnabled && recognition) {
+      micEnabled = false;
+      try { recognition.stop(); } catch (e) {}
+    }
     localStorage.removeItem(SESSION_KEY);
     session = null;
     serverProgress = {};
@@ -770,11 +742,13 @@
     showMsg('authMsg', lang === 'en' ? 'Sending OTP to Gmail...' : 'Gmail-க்கு OTP அனுப்பப்படுகிறது...', 'info');
     try {
       const data = await apiPost({ action: 'send_otp', name, email });
-      if (data && data.ok) {
-        showMsg('authMsg', data.message || (lang === 'en' ? 'OTP sent! Check your Gmail.' : 'OTP அனுப்பப்பட்டது!'), 'ok');
-        showOtpStep();
+      if (data.ok) {
+        showMsg('authMsg', data.message || 'OTP sent!', 'ok');
+        document.getElementById('stepEmail').classList.add('hidden');
+        document.getElementById('stepOtp').classList.remove('hidden');
+        document.getElementById('inpOtp').focus();
       } else {
-        showMsg('authMsg', (data && data.message) || 'Failed to send OTP.', 'err');
+        showMsg('authMsg', data.message || 'Failed to send OTP.', 'err');
       }
     } catch (e) {
       showMsg('authMsg', 'Network error: ' + e.message, 'err');
@@ -796,7 +770,7 @@
     showMsg('authMsg', lang === 'en' ? 'Verifying OTP...' : 'OTP சரிபார்க்கப்படுகிறது...', 'info');
     try {
       const data = await apiPost({ action: 'verify_otp', email, otp });
-      if (data && data.ok && data.sessionToken) {
+      if (data.ok) {
         saveSession({
           name: data.name,
           email: data.email,
@@ -804,9 +778,9 @@
           expiresAt: data.expiresAt
         });
         serverProgress = data.progress || {};
-        openLobbyView(false);
+        openLobbyView();
       } else {
-        showMsg('authMsg', (data && data.message) || 'Invalid OTP.', 'err');
+        showMsg('authMsg', data.message || 'Invalid OTP.', 'err');
       }
     } catch (e) {
       showMsg('authMsg', 'Network error: ' + e.message, 'err');
@@ -816,23 +790,20 @@
   }
 
   // --- Lobby Flow ---
-  function openLobbyView(shouldSync = true) {
-    if (!hasValidSession()) {
-      logoutSession();
-      showMsg('authMsg', lang === 'en' ? 'Please verify Gmail OTP to start.' : 'தொடங்க Gmail OTP-ஐ சரிபார்க்கவும்.', 'err');
-      return;
-    }
+  function openLobbyView() {
     stopTimer();
-    clearVoiceMemory(0);
+    clearAllRowTimers();
     setView('lobby');
-    document.getElementById('pName').textContent = session.name;
-    document.getElementById('pEmail').textContent = session.email;
+    if (session) {
+      document.getElementById('pName').textContent = session.name;
+      document.getElementById('pEmail').textContent = session.email;
+    }
     renderLobby();
-    if (shouldSync) refreshStatus();
+    refreshStatus();
   }
 
   async function refreshStatus() {
-    if (!hasValidSession()) return false;
+    if (!session) return;
     showMsg('lobbyMsg', lang === 'en' ? 'Syncing progress...' : 'நிலை புதுப்பிக்கப்படுகிறது...', 'info');
     try {
       const data = await apiPost({
@@ -840,18 +811,20 @@
         email: session.email,
         sessionToken: session.sessionToken
       });
-      if (!data || !data.ok) {
-        logoutSession();
-        showMsg('authMsg', (data && data.message) || 'Session expired. Please verify Gmail OTP.', 'err');
-        return false;
+      if (!data.ok) {
+        if (data.expired) {
+          logoutSession();
+          showMsg('authMsg', data.message || 'Session expired. Request a new OTP.', 'err');
+          return;
+        }
+        showMsg('lobbyMsg', data.message || 'Could not sync.', 'err');
+        return;
       }
       serverProgress = data.progress || {};
       renderLobby();
       clearMsg('lobbyMsg');
-      return true;
     } catch (e) {
       showMsg('lobbyMsg', 'Network error: ' + e.message, 'err');
-      return false;
     }
   }
 
@@ -910,14 +883,9 @@
 
   // --- Level Gameplay ---
   function startLevel(lvl) {
-    if (!hasValidSession()) {
-      logoutSession();
-      showMsg('authMsg', lang === 'en' ? 'Verify Gmail OTP to start the game.' : 'விளையாட்டைத் தொடங்க Gmail OTP-ஐ சரிபார்க்கவும்.', 'err');
-      return;
-    }
-
-    clearVoiceMemory(100);
+    clearAllRowTimers();
     rowTransitioning = false;
+    voiceLockedRowKey = '';
 
     currentLevel = lvl;
     const cfg = LEVEL_CONFIG[lvl];
@@ -932,22 +900,19 @@
     syncMessage = '';
 
     setView('game');
+    micEnabled = true;
     initTableDropdown();
     initColState();
     activeCol = 0;
     activeRowIdx = 0;
     updateSubmitButtonUI();
     updateTimerUI();
-
-    if (!levelSubmitted && !timeExpired) {
-      ensureMicReady();
-    }
-
     renderBoard();
+    ensureContinuousMic();
 
     if (!levelSubmitted && !timeExpired) {
       startCountdown();
-      focusCurrentRow(false);
+      focusCurrentRow();
     }
   }
 
@@ -1000,14 +965,14 @@
   }
 
   function resetBoardForNextTrial() {
-    clearVoiceMemory(100);
+    clearAllRowTimers();
     rowTransitioning = false;
+    voiceLockedRowKey = '';
     activeCol = 0;
     activeRowIdx = 0;
     initColState();
-    ensureMicReady();
     renderBoard();
-    focusCurrentRow(false);
+    focusCurrentRow();
   }
 
   function onTableChange() {
@@ -1093,11 +1058,11 @@
       input.className = 'inline-input';
       input.id = `inp-${cIdx}-${r}`;
       input.value = state.answers[r];
+      // Ensure only the active unanswered row is editable; solved rows stay locked with their answer
       input.disabled = locked || isRowCorrect || r !== activeRowIdx;
       input.setAttribute('onpaste', 'return false;');
       input.addEventListener('focus', () => {
         if (!locked && !rowTransitioning && !isRowCorrect && activeRowIdx !== r) {
-          clearVoiceMemory(100);
           activeRowIdx = r;
           highlightCurrentRow();
           updateObjectsPanel(cIdx, multiplier);
@@ -1199,15 +1164,27 @@
     }
   }
 
-  function focusCurrentRow(shouldSpeak = true) {
+  function clearVoiceMemoryForNewAnswer() {
+    lastVoiceText = '';
+    const chip = document.getElementById('activeVoiceChip');
+    if (chip && chip.lastElementChild) chip.lastElementChild.textContent = '';
+
+    // Restart recognition so interim/final results from the previous answer
+    // cannot spill into the newly focused answer box.
+    if (micEnabled && recognition) {
+      try { recognition.stop(); } catch (e) {}
+    }
+  }
+
+  function focusCurrentRow() {
     if (levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS) return;
-    ensureMicReady();
     const mult = COLUMNS[activeCol].start + activeRowIdx;
     const inp = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
     if (inp && !inp.disabled) {
+      clearVoiceMemoryForNewAnswer();
       inp.focus();
       updateObjectsPanel(activeCol, mult);
-      if (shouldSpeak) speakQuestion(mult, selectedTable);
+      speakQuestion(mult, selectedTable);
     }
   }
 
@@ -1221,6 +1198,7 @@
     const correct = multiplier * selectedTable;
     const expectedStr = String(correct);
 
+    // For voice, ignore trailing/duplicate transcripts once this row has accepted a voice answer
     if (source === 'voice') {
       if (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil) return;
     }
@@ -1246,23 +1224,24 @@
       }
       if (source === 'voice') {
         voiceLockedRowKey = key;
+        voiceAcceptUntil = Date.now() + 550;
       }
       playSuccess();
 
       if (r < ROWS_PER_COL - 1) {
         setTimeout(() => {
-          clearVoiceMemory(120);
           activeRowIdx = r + 1;
+          voiceLockedRowKey = '';
           rowTransitioning = false;
           highlightCurrentRow();
-          focusCurrentRow(false);
-        }, 140);
+          focusCurrentRow();
+        }, 160);
       } else {
         setTimeout(() => {
-          clearVoiceMemory(120);
+          voiceLockedRowKey = '';
           rowTransitioning = false;
           finishColumnTrial();
-        }, 160);
+        }, 180);
       }
     } else {
       state.status[r] = 'wrong';
@@ -1284,7 +1263,6 @@
             freshInp.value = '';
             freshInp.parentElement.classList.remove('wrong');
           }
-          clearVoiceMemory(100);
         }
       }, 350);
       clearTimers.set(key, t);
@@ -1302,15 +1280,11 @@
 
     state.done = true;
     if (activeCol < COLUMNS.length - 1) {
-      clearVoiceMemory(120);
       activeCol++;
       activeRowIdx = 0;
+      voiceLockedRowKey = '';
       playSuccess();
-      setTimeout(() => {
-        ensureMicReady();
-        renderBoard();
-        focusCurrentRow(false);
-      }, 220);
+      setTimeout(() => { renderBoard(); focusCurrentRow(); }, 250);
       return;
     }
 
@@ -1374,7 +1348,6 @@
         if (res.progress) serverProgress = res.progress;
         levelSubmitted = true;
         stopTimer();
-        clearVoiceMemory(0);
         syncMessage = lang === 'en' ? `Level ${currentLevel} submitted (Locked)!` : `நிலை ${currentLevel} சமர்ப்பிக்கப்பட்டது!`;
         playSuccess();
       } else {
@@ -1390,89 +1363,23 @@
   }
 
   // --- Speech Recognition & TTS ---
-  const SPOKEN_NUM_MAP = {
-    zero: 0, one: 1, won: 1, two: 2, to: 2, too: 2, three: 3, tree: 3,
-    four: 4, for: 4, fore: 4, five: 5, six: 6, seven: 7, eight: 8, ate: 8,
-    nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14,
-    fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
-    twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70,
-    eighty: 80, ninety: 90, hundred: 100,
-    பூஜ்ஜியம்: 0, ஒன்று: 1, ஒன்னு: 1, இரண்டு: 2, ரெண்டு: 2, மூன்று: 3, மூணு: 3,
-    நான்கு: 4, நாலு: 4, ஐந்து: 5, அஞ்சு: 5, ஆறு: 6, ஏழு: 7, எட்டு: 8,
-    ஒன்பது: 9, பத்து: 10, பதினொன்று: 11, பன்னிரண்டு: 12, இருபது: 20,
-    முப்பது: 30, நாற்பது: 40, ஐம்பது: 50, அறுபது: 60, எழுபது: 70,
-    எண்பது: 80, தொண்ணூறு: 90, நூறு: 100
-  };
-
-  function parseSpokenNumber(transcript, expected) {
-    const clean = transcript.toLowerCase().trim();
-    const tokens = clean.split(/[\s,.-]+/).filter(Boolean);
-
-    // 1. Check exact spoken word / Tamil number first
-    for (const tok of tokens) {
-      if (Object.prototype.hasOwnProperty.call(SPOKEN_NUM_MAP, tok)) {
-        const mapped = SPOKEN_NUM_MAP[tok];
-        if (mapped === expected) return mapped;
-      }
-    }
-
-    // 2. Check numeric tokens
-    const nums = clean.match(/\d+/g) || [];
-    for (const n of nums) {
-      if (Number(n) === expected) return Number(n);
-    }
-
-    // 3. Fallback: if repeated single digit like "55" for expected 5, or first number
-    if (nums.length > 0) {
-      const first = Number(nums[0]);
-      if (first >= 11 && String(first).split('').every(ch => ch === String(first)[0])) {
-        const single = Number(String(first)[0]);
-        if (single === expected) return single;
-      }
-      return first;
-    }
-
-    // 4. Fallback word sum
-    let sum = 0;
-    let found = false;
-    for (const tok of tokens) {
-      if (Object.prototype.hasOwnProperty.call(SPOKEN_NUM_MAP, tok)) {
-        sum += SPOKEN_NUM_MAP[tok];
-        found = true;
-      }
-    }
-    return found ? sum : null;
-  }
-
   function initContinuousMic() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) {
-      document.getElementById('micLabel').textContent = 'No Mic';
-      return null;
-    }
+    if (!SR) { document.getElementById('micLabel').textContent = 'No Mic'; return null; }
     const rec = new SR();
     rec.continuous = true;
     rec.interimResults = true;
     rec.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
-
-    rec.onstart = () => {
-      micRunning = true;
-      minResultIdx = 0;
-      updateMicButtonUI();
-    };
-
     rec.onresult = (event) => {
-      if (Date.now() < ttsMutedUntil) return;
       if (currentView !== 'game' || levelSubmitted || timeExpired || rowTransitioning) return;
-
-      const latestIdx = event.results.length - 1;
-      if (latestIdx < minResultIdx) return;
-
-      const latest = event.results[latestIdx];
+      const latest = event.results[event.results.length - 1];
       const transcript = latest[0].transcript.trim();
       lastVoiceText = transcript;
       const chip = document.getElementById('activeVoiceChip');
-      if (chip && chip.lastElementChild) chip.lastElementChild.textContent = transcript;
+      if (chip) chip.lastElementChild.textContent = transcript;
+
+      const match = transcript.match(/\d+/);
+      if (!match) return;
 
       const r = activeRowIdx;
       const state = colState[activeCol];
@@ -1481,87 +1388,69 @@
       const key = rowKey(activeCol, r);
       if (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil) return;
 
+      const spokenNum = match[0];
       const mult = COLUMNS[activeCol].start + r;
       const correct = mult * selectedTable;
-      const spokenVal = parseSpokenNumber(transcript, correct);
-      if (spokenVal === null) return;
 
-      // Accept on 1st attempt if it matches the expected answer OR is final
-      if (spokenVal === correct || latest.isFinal) {
+      // Only apply voice if it matches the current row's answer (or is a final utterance)
+      if (Number(spokenNum) === correct || latest.isFinal) {
         const inp = document.getElementById(`inp-${activeCol}-${r}`);
         if (inp && !inp.disabled) {
-          inp.value = String(spokenVal);
-          handleInputValue(activeCol, r, mult, String(spokenVal), latest.isFinal || spokenVal === correct, 'voice');
-          if (spokenVal === correct) {
-            minResultIdx = event.results.length;
-          }
+          inp.value = spokenNum;
+          handleInputValue(activeCol, r, mult, spokenNum, latest.isFinal || Number(spokenNum) === correct, 'voice');
         }
       }
     };
-
-    rec.onend = () => {
-      micRunning = false;
-      if (micEnabled && currentView === 'game' && !levelSubmitted && !timeExpired) {
-        setTimeout(() => {
-          if (micEnabled && !micRunning) {
-            try { rec.start(); } catch (e) {}
-          }
-        }, 120);
-      }
-    };
-
+    rec.onend = () => { if (micEnabled) { try { rec.start(); } catch (e) {} } };
     rec.onerror = (e) => {
-      micRunning = false;
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-        micEnabled = false;
+      if (e.error === 'not-allowed') {
+        micEnabled = true;
+        const lbl = document.getElementById('micLabel');
+        if (lbl) lbl.textContent = lang === 'en' ? 'Allow Mic' : 'மைக் அனுமதி';
         updateMicButtonUI();
       }
     };
     return rec;
   }
 
-  function ensureMicReady() {
-    if (!recognition) recognition = initContinuousMic();
-    if (!recognition) return;
-    recognition.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
+  function ensureContinuousMic() {
+    // Keep the game in microphone-ON mode. Browser permission may still
+    // require the user's first interaction with the game.
     micEnabled = true;
-    if (!micRunning) {
-      try { recognition.start(); } catch (e) {}
+    if (!recognition) recognition = initContinuousMic();
+    if (recognition) {
+      try {
+        recognition.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
+        recognition.start();
+      } catch (e) {
+        // It may already be starting/listening; onend will retry if needed.
+      }
     }
     updateMicButtonUI();
   }
 
   function toggleContinuousMic() {
-    if (!micEnabled) {
-      ensureMicReady();
-    } else {
-      micEnabled = false;
-      micRunning = false;
-      if (recognition) { try { recognition.stop(); } catch (e) {} }
-      updateMicButtonUI();
-    }
+    // The microphone control is now an ON/retry control only; it cannot turn
+    // microphone mode OFF.
+    ensureContinuousMic();
   }
 
   function updateMicButtonUI() {
     const btn = document.getElementById('micBtn');
     const lbl = document.getElementById('micLabel');
-    if (btn) btn.classList.toggle('listening', micEnabled);
-    if (lbl) lbl.textContent = micEnabled ? (lang === 'en' ? 'Mic On' : 'கேட்கிறது') : (lang === 'en' ? 'Mic Off' : 'மைக் அணை');
+    btn.classList.toggle('listening', micEnabled);
+    lbl.textContent = lang === 'en' ? 'Mic On' : 'மைக் இயக்கு';
     const chip = document.getElementById('activeVoiceChip');
-    if (chip && chip.firstElementChild) {
-      chip.firstElementChild.textContent = `🎤 ${micEnabled ? (lang === 'en' ? 'Listening' : 'கேட்கிறது') : (lang === 'en' ? 'Mic Off' : 'மைக் அணை')}`;
-    }
+    if (chip) chip.firstElementChild.textContent = `🎤 ${lbl.textContent}`;
   }
 
   function speakQuestion(multiplier, table) {
     if (!('speechSynthesis' in window)) return;
     try {
       window.speechSynthesis.cancel();
-      ttsMutedUntil = Date.now() + 900;
       const text = lang === 'en' ? `${multiplier} times ${table}` : `${multiplier} ${table}`;
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
-      utter.onend = () => { ttsMutedUntil = Date.now() + 150; };
       window.speechSynthesis.speak(utter);
     } catch (e) {}
   }
@@ -1597,7 +1486,7 @@
       updateSubmitButtonUI();
       renderBoard();
       if (recognition) recognition.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
-      focusCurrentRow(false);
+      focusCurrentRow();
     } else if (currentView === 'lobby') {
       document.getElementById('uiTitle').textContent = lang === 'en' ? 'Multiplication Rocket' : 'பெருக்கல் ராக்கெட்';
       renderLobby();
@@ -1616,14 +1505,9 @@
     const saved = loadSession();
     if (saved && saved.email && saved.sessionToken) {
       session = saved;
-      const ok = await refreshStatus();
-      if (!ok) {
-        setView('auth');
-        backToEmail();
-      }
+      openLobbyView();
     } else {
       setView('auth');
-      backToEmail();
     }
   };
 </script>
