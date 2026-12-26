@@ -1362,6 +1362,34 @@
   }
 
   // --- Speech Recognition & TTS ---
+  function parseSpokenNumber(text) {
+    const clean = String(text || '').toLowerCase().trim();
+    const digitMatch = clean.match(/\d+/);
+    if (digitMatch) return digitMatch[0];
+
+    const words = {
+      zero: 0, oh: 0, one: 1, two: 2, to: 2, too: 2, three: 3, four: 4, for: 4,
+      five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+      eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15,
+      sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
+      twenty: 20, thirty: 30, forty: 40, fifty: 50,
+      sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100
+    };
+
+    const tokens = clean.replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean);
+    for (let i = tokens.length - 1; i >= 0; i--) {
+      const w = tokens[i];
+      if (words[w] !== undefined) {
+        let val = words[w];
+        if (i > 0 && words[tokens[i - 1]] !== undefined && words[tokens[i - 1]] >= 20 && words[tokens[i - 1]] < 100 && val < 10) {
+          val = words[tokens[i - 1]] + val;
+        }
+        return String(val);
+      }
+    }
+    return '';
+  }
+
   function initContinuousMic() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) { document.getElementById('micLabel').textContent = 'No Mic'; return null; }
@@ -1378,8 +1406,8 @@
       const chip = document.getElementById('activeVoiceChip');
       if (chip && chip.lastElementChild) chip.lastElementChild.textContent = transcript;
 
-      const match = transcript.match(/\d+/);
-      if (!match) return;
+      const spokenNum = parseSpokenNumber(transcript);
+      if (!spokenNum) return;
 
       const r = activeRowIdx;
       const state = colState[activeCol];
@@ -1388,7 +1416,6 @@
       const key = rowKey(activeCol, r);
       if (genAtStart !== voiceGeneration || voiceLockedRowKey === key || Date.now() < voiceAcceptUntil) return;
 
-      const spokenNum = match[0];
       const mult = COLUMNS[activeCol].start + r;
       const correct = mult * selectedTable;
 
