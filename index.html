@@ -467,7 +467,7 @@
 
     <div class="toolbar-actions">
       <button class="icon-btn hidden" id="btnSubmitLevel" onclick="submitLevel()" disabled>📤 <span id="lblSubmit">Submit</span></button>
-      <button class="icon-btn listening hidden" id="micBtn" onclick="ensureMicOn()">🎤 <span id="micLabel">Mic On</span></button>
+      <button class="icon-btn hidden" id="micBtn" onclick="toggleContinuousMic()">🎤 <span id="micLabel">Mic Off</span></button>
       <button class="icon-btn active hidden" id="btnHint" onclick="toggleVisuals()">👁️ <span id="lblHint">Dots</span></button>
       <button class="icon-btn" id="btnLang" onclick="toggleLang()">தமிழ்</button>
       <button class="icon-btn" onclick="goFullscreen()" title="Fullscreen">⛶</button>
@@ -525,7 +525,12 @@
   <main class="columns-grid hidden" id="gameView"></main>
 </div>
 
-<script>
+
+
+
+
+
+  <script>
   const API_URL = 'https://script.google.com/macros/s/AKfycbwgYpri4_sW3oT5cnbsUL1PO273siFCjY7CpYfdM2oDAQNF4CarMkFlRT_TXlnkr7E/exec';
   const SESSION_KEY = 'mr_otp_session_v1';
 
@@ -576,30 +581,21 @@
 
   // Speech & Audio
   let recognition = null;
-  let micEnabled = true;
-  let isTtsSpeaking = false;
+  let micEnabled = false;
   let lastVoiceText = '';
   let syncMessage = '';
   let audioCtx = null;
+  let ttsSpeaking = false;
+  let ttsCooldownUntil = 0;
 
   // Guards against duplicate/spillover voice writes & auto-clear races
   let rowTransitioning = false;
   let voiceLockedRowKey = '';
   let voiceAcceptUntil = 0;
-  let voiceGeneration = 0;
   const clearTimers = new Map();
 
   function rowKey(cIdx, r) {
     return `${currentLevel}:${selectedTable}:${trialsCompletedInLevel}:${cIdx}:${r}`;
-  }
-
-  function clearVoiceMemory() {
-    voiceGeneration++;
-    lastVoiceText = '';
-    voiceLockedRowKey = '';
-    voiceAcceptUntil = 0;
-    const chip = document.getElementById('activeVoiceChip');
-    if (chip && chip.lastElementChild) chip.lastElementChild.textContent = '';
   }
 
   function clearRowTimer(key) {
@@ -612,6 +608,12 @@
   function clearAllRowTimers() {
     clearTimers.forEach(t => clearTimeout(t));
     clearTimers.clear();
+  }
+
+  function clearLastVoiceDisplay() {
+    lastVoiceText = '';
+    const chip = document.getElementById('activeVoiceChip');
+    if (chip && chip.lastElementChild) chip.lastElementChild.textContent = '';
   }
 
   function playTone(freq, type = 'sine', duration = 0.12) {
@@ -709,11 +711,7 @@
       document.getElementById('uiTitle').textContent = lang === 'en'
         ? `L${currentLevel} (${cfg.range})`
         : `நிலை ${currentLevel} (${cfg.range})`;
-      ensureMicOn();
     } else {
-      isTtsSpeaking = false;
-      try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
-      if (recognition) { try { recognition.stop(); } catch (e) {} }
       document.getElementById('uiTitle').textContent = lang === 'en'
         ? 'Multiplication Rocket'
         : 'பெருக்கல் ராக்கெட்';
@@ -730,7 +728,10 @@
   function logoutSession() {
     stopTimer();
     clearAllRowTimers();
-    clearVoiceMemory();
+    if (micEnabled && recognition) {
+      micEnabled = false;
+      try { recognition.stop(); } catch (e) {}
+    }
     localStorage.removeItem(SESSION_KEY);
     session = null;
     serverProgress = {};
@@ -802,7 +803,6 @@
   function openLobbyView() {
     stopTimer();
     clearAllRowTimers();
-    clearVoiceMemory();
     setView('lobby');
     if (session) {
       document.getElementById('pName').textContent = session.name;
@@ -894,9 +894,8 @@
   // --- Level Gameplay ---
   function startLevel(lvl) {
     clearAllRowTimers();
-    clearVoiceMemory();
     rowTransitioning = false;
-    micEnabled = true;
+    voiceLockedRowKey = '';
 
     currentLevel = lvl;
     const cfg = LEVEL_CONFIG[lvl];
@@ -921,6 +920,8 @@
 
     if (!levelSubmitted && !timeExpired) {
       startCountdown();
+      clearLastVoiceDisplay();
+      if (!micEnabled) toggleContinuousMic();
       focusCurrentRow();
     }
   }
@@ -975,8 +976,9 @@
 
   function resetBoardForNextTrial() {
     clearAllRowTimers();
-    clearVoiceMemory();
     rowTransitioning = false;
+    voiceLockedRowKey = '';
+    clearLastVoiceDisplay();
     activeCol = 0;
     activeRowIdx = 0;
     initColState();
@@ -1067,13 +1069,11 @@
       input.className = 'inline-input';
       input.id = `inp-${cIdx}-${r}`;
       input.value = state.answers[r];
-      // Ensure only the active unanswered row is editable; solved rows stay locked with their answer
       input.disabled = locked || isRowCorrect || r !== activeRowIdx;
       input.setAttribute('onpaste', 'return false;');
       input.addEventListener('focus', () => {
         if (!locked && !rowTransitioning && !isRowCorrect && activeRowIdx !== r) {
           activeRowIdx = r;
-          clearVoiceMemory();
           highlightCurrentRow();
           updateObjectsPanel(cIdx, multiplier);
           speakQuestion(multiplier, selectedTable);
@@ -1099,7 +1099,7 @@
     const chip = document.createElement('div');
     chip.className = 'voice-chip';
     chip.id = 'activeVoiceChip';
-    chip.innerHTML = `<span>🎤 ${lang === 'en' ? 'Mic On' : 'கேட்கிறது'}</span><span>${lastVoiceText}</span>`;
+    chip.innerHTML = `<span>🎤 ${micEnabled ? (lang === 'en' ? 'Listening' : 'கேட்கிறது') : (lang === 'en' ? 'Mic Off' : 'மைக் அணை')}</span><span>${lastVoiceText}</span>`;
     card.appendChild(chip);
 
     grid.appendChild(card);
@@ -1176,18 +1176,14 @@
 
   function focusCurrentRow() {
     if (levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS) return;
+    clearLastVoiceDisplay();
     const mult = COLUMNS[activeCol].start + activeRowIdx;
     const inp = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
     if (inp && !inp.disabled) {
       inp.focus();
-      try {
-        const len = String(inp.value || '').length;
-        inp.setSelectionRange(len, len);
-      } catch (e) {}
       updateObjectsPanel(activeCol, mult);
       speakQuestion(mult, selectedTable);
     }
-    ensureMicOn();
   }
 
   function handleInputValue(cIdx, r, multiplier, rawVal, forceCheck = false, source = 'typed') {
@@ -1200,7 +1196,6 @@
     const correct = multiplier * selectedTable;
     const expectedStr = String(correct);
 
-    // For voice, ignore trailing/duplicate transcripts once this row has accepted a voice answer
     if (source === 'voice') {
       if (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil) return;
     }
@@ -1233,14 +1228,14 @@
       if (r < ROWS_PER_COL - 1) {
         setTimeout(() => {
           activeRowIdx = r + 1;
-          clearVoiceMemory();
+          voiceLockedRowKey = '';
           rowTransitioning = false;
           highlightCurrentRow();
           focusCurrentRow();
         }, 160);
       } else {
         setTimeout(() => {
-          clearVoiceMemory();
+          voiceLockedRowKey = '';
           rowTransitioning = false;
           finishColumnTrial();
         }, 180);
@@ -1264,7 +1259,6 @@
           if (freshInp) {
             freshInp.value = '';
             freshInp.parentElement.classList.remove('wrong');
-            if (!freshInp.disabled) freshInp.focus();
           }
         }
       }, 350);
@@ -1285,7 +1279,7 @@
     if (activeCol < COLUMNS.length - 1) {
       activeCol++;
       activeRowIdx = 0;
-      clearVoiceMemory();
+      voiceLockedRowKey = '';
       playSuccess();
       setTimeout(() => { renderBoard(); focusCurrentRow(); }, 250);
       return;
@@ -1366,12 +1360,6 @@
   }
 
   // --- Speech Recognition & TTS ---
-  function parseSpokenNumber(text) {
-    const clean = String(text || '').trim();
-    const digitMatch = clean.match(/\d+/);
-    return digitMatch ? digitMatch[0] : '';
-  }
-
   function initContinuousMic() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) { document.getElementById('micLabel').textContent = 'No Mic'; return null; }
@@ -1380,28 +1368,28 @@
     rec.interimResults = true;
     rec.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
     rec.onresult = (event) => {
-      if (currentView !== 'game' || levelSubmitted || timeExpired || rowTransitioning || isTtsSpeaking) return;
-      const genAtStart = voiceGeneration;
+      if (currentView !== 'game' || levelSubmitted || timeExpired || rowTransitioning) return;
+      if (ttsSpeaking || Date.now() < ttsCooldownUntil) return;
       const latest = event.results[event.results.length - 1];
       const transcript = latest[0].transcript.trim();
       lastVoiceText = transcript;
       const chip = document.getElementById('activeVoiceChip');
-      if (chip && chip.lastElementChild) chip.lastElementChild.textContent = transcript;
+      if (chip) chip.lastElementChild.textContent = transcript;
 
-      const spokenNum = parseSpokenNumber(transcript);
-      if (!spokenNum) return;
+      const match = transcript.match(/\d+/);
+      if (!match) return;
 
       const r = activeRowIdx;
       const state = colState[activeCol];
       if (!state || state.status[r] === 'correct') return;
 
       const key = rowKey(activeCol, r);
-      if (genAtStart !== voiceGeneration || voiceLockedRowKey === key || Date.now() < voiceAcceptUntil) return;
+      if (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil) return;
 
+      const spokenNum = match[0];
       const mult = COLUMNS[activeCol].start + r;
       const correct = mult * selectedTable;
 
-      // Only apply voice if it matches the current row's answer (or is a final utterance)
       if (Number(spokenNum) === correct || latest.isFinal) {
         const inp = document.getElementById(`inp-${activeCol}-${r}`);
         if (inp && !inp.disabled) {
@@ -1410,25 +1398,20 @@
         }
       }
     };
-    rec.onend = () => {
-      if (currentView === 'game' && micEnabled && !isTtsSpeaking) {
-        try { rec.start(); } catch (e) {}
-      }
-    };
-    rec.onerror = () => {
-      if (currentView === 'game' && micEnabled && !isTtsSpeaking) {
-        try { rec.start(); } catch (e) {}
-      }
-      updateMicButtonUI();
-    };
+    rec.onend = () => { if (micEnabled) { try { rec.start(); } catch (e) {} } };
+    rec.onerror = (e) => { if (e.error === 'not-allowed') { micEnabled = false; updateMicButtonUI(); } };
     return rec;
   }
 
-  function ensureMicOn() {
-    micEnabled = true;
-    if (!recognition) recognition = initContinuousMic();
-    if (recognition && !isTtsSpeaking) {
+  function toggleContinuousMic() {
+    if (!micEnabled) {
+      if (!recognition) recognition = initContinuousMic();
+      if (!recognition) return;
+      micEnabled = true;
       try { recognition.lang = lang === 'en' ? 'en-IN' : 'ta-IN'; recognition.start(); } catch (e) {}
+    } else {
+      micEnabled = false;
+      if (recognition) { try { recognition.stop(); } catch (e) {} }
     }
     updateMicButtonUI();
   }
@@ -1436,36 +1419,33 @@
   function updateMicButtonUI() {
     const btn = document.getElementById('micBtn');
     const lbl = document.getElementById('micLabel');
-    btn.classList.toggle('listening', micEnabled && !isTtsSpeaking);
-    lbl.textContent = isTtsSpeaking ? (lang === 'en' ? 'Speaking' : 'பேசுகிறது') : (lang === 'en' ? 'Mic On' : 'கேட்கிறது');
+    btn.classList.toggle('listening', micEnabled);
+    lbl.textContent = micEnabled ? (lang === 'en' ? 'Mic On' : 'கேட்கிறது') : (lang === 'en' ? 'Mic Off' : 'மைக் அணை');
     const chip = document.getElementById('activeVoiceChip');
-    if (chip && chip.firstElementChild) chip.firstElementChild.textContent = `🎤 ${lbl.textContent}`;
+    if (chip) chip.firstElementChild.textContent = `🎤 ${lbl.textContent}`;
   }
 
   function speakQuestion(multiplier, table) {
     if (!('speechSynthesis' in window)) return;
     try {
       window.speechSynthesis.cancel();
-      isTtsSpeaking = true;
-      clearVoiceMemory();
-      if (recognition) { try { recognition.stop(); } catch (e) {} }
-      updateMicButtonUI();
-
       const text = lang === 'en' ? `${multiplier} times ${table}` : `${multiplier} ${table}`;
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
-      utter.onend = utter.onerror = () => {
-        isTtsSpeaking = false;
-        clearVoiceMemory();
-        updateMicButtonUI();
-        if (currentView === 'game' && micEnabled && recognition) {
-          try { recognition.start(); } catch (e) {}
-        }
+      utter.onstart = () => {
+        ttsSpeaking = true;
+      };
+      utter.onend = () => {
+        ttsSpeaking = false;
+        ttsCooldownUntil = Date.now() + 250;
+      };
+      utter.onerror = () => {
+        ttsSpeaking = false;
+        ttsCooldownUntil = Date.now() + 250;
       };
       window.speechSynthesis.speak(utter);
     } catch (e) {
-      isTtsSpeaking = false;
-      updateMicButtonUI();
+      ttsSpeaking = false;
     }
   }
 
@@ -1515,15 +1495,13 @@
     else document.exitFullscreen().catch(() => {});
   }
 
-  window.onload = function () {
+  window.onload = async function () {
     localStorage.removeItem(SESSION_KEY);
     session = null;
     serverProgress = {};
-    micEnabled = true;
-    isTtsSpeaking = false;
     setView('auth');
-    backToEmail();
   };
 </script>
 </body>
 </html>
+```[cite: 2]
