@@ -569,7 +569,6 @@
 
 
 
-
 <script>
   const API_URL = 'https://script.google.com/macros/s/AKfycbwgYpri4_sW3oT5cnbsUL1PO273siFCjY7CpYfdM2oDAQNF4CarMkFlRT_TXlnkr7E/exec';
   const SESSION_KEY = 'mr_otp_session_v1';
@@ -978,7 +977,6 @@
 
 
 
-
 function updateTimerUI() {
     const m = String(Math.floor(remainingSec / 60)).padStart(2, '0');
     const s = String(remainingSec % 60).padStart(2, '0');
@@ -1112,7 +1110,7 @@ function updateTimerUI() {
       const multiplier = col.start + r;
       const keyDone = state.status[r] === 'correct';
       const voiceDone = state.voiceStatus[r] === 'correct';
-      const isRowCorrect = keyDone && voiceDone;
+      const isRowCorrect = keyDone || voiceDone;
       const isCurrentRow = !locked && r === activeRowIdx && !isRowCorrect;
 
       const rowStatus = (state.status[r] === 'wrong' || state.voiceStatus[r] === 'wrong')
@@ -1138,7 +1136,7 @@ function updateTimerUI() {
       keyInput.id = `inp-${cIdx}-${r}`;
       keyInput.placeholder = lang === 'en' ? 'Key' : 'விசை';
       keyInput.value = state.answers[r];
-      keyInput.disabled = locked || keyDone || r !== activeRowIdx;
+      keyInput.disabled = locked || isRowCorrect || r !== activeRowIdx;
       keyInput.setAttribute('onpaste', 'return false;');
       keyInput.addEventListener('focus', () => {
         if (!locked && !rowTransitioning && !isRowCorrect) {
@@ -1163,7 +1161,7 @@ function updateTimerUI() {
       voiceInput.id = `vinp-${cIdx}-${r}`;
       voiceInput.placeholder = lang === 'en' ? 'Mic' : 'குரல்';
       voiceInput.value = state.voiceAnswers[r];
-      voiceInput.disabled = locked || voiceDone || r !== activeRowIdx;
+      voiceInput.disabled = locked || isRowCorrect || r !== activeRowIdx;
       voiceInput.setAttribute('onpaste', 'return false;');
       voiceInput.addEventListener('focus', () => {
         if (!locked && !rowTransitioning && !isRowCorrect) {
@@ -1271,17 +1269,15 @@ function updateTimerUI() {
     for (let r = 0; r < ROWS_PER_COL; r++) {
       const keyInp = document.getElementById(`inp-${activeCol}-${r}`);
       const voiceInp = document.getElementById(`vinp-${activeCol}-${r}`);
-      const keyDone = state.status[r] === 'correct';
-      const voiceDone = state.voiceStatus[r] === 'correct';
-      const rowDone = keyDone && voiceDone;
+      const rowDone = state.status[r] === 'correct' || state.voiceStatus[r] === 'correct';
 
       if (keyInp) {
         const rowEl = keyInp.closest('.eq-row');
         if (rowEl) rowEl.classList.toggle('current', !locked && r === activeRowIdx && !rowDone);
-        keyInp.disabled = locked || keyDone || r !== activeRowIdx;
+        keyInp.disabled = locked || rowDone || r !== activeRowIdx;
       }
       if (voiceInp) {
-        voiceInp.disabled = locked || voiceDone || r !== activeRowIdx;
+        voiceInp.disabled = locked || rowDone || r !== activeRowIdx;
       }
     }
   }
@@ -1301,10 +1297,9 @@ function updateTimerUI() {
   function handleInputValue(cIdx, r, multiplier, rawVal, forceCheck = false, source = 'typed') {
     if (cIdx !== activeCol || r !== activeRowIdx || levelSubmitted || timeExpired || rowTransitioning) return;
     const state = colState[cIdx];
-    const isVoice = source === 'voice';
-    const currentStatus = isVoice ? state.voiceStatus[r] : state.status[r];
-    if (currentStatus === 'correct') return;
+    if (state.status[r] === 'correct' || state.voiceStatus[r] === 'correct') return;
 
+    const isVoice = source === 'voice';
     const key = rowKey(cIdx, r);
     const trimmed = String(rawVal).trim();
     const correct = multiplier * selectedTable;
@@ -1317,53 +1312,59 @@ function updateTimerUI() {
 
     if (!forceCheck && trimmed.length < expectedStr.length) return;
 
-    const targetInp = document.getElementById(`${isVoice ? 'vinp' : 'inp'}-${cIdx}-${r}`);
+    const keyInp = document.getElementById(`inp-${cIdx}-${r}`);
+    const voiceInp = document.getElementById(`vinp-${cIdx}-${r}`);
+    const targetInp = isVoice ? voiceInp : keyInp;
     const rowEl = targetInp ? targetInp.closest('.eq-row') : null;
 
     if (Number(trimmed) === correct) {
       clearRowTimer(key);
+      rowTransitioning = true;
+
+      const ansStr = String(correct);
+      state.status[r] = 'correct';
+      state.voiceStatus[r] = 'correct';
+      state.answers[r] = ansStr;
+      state.voiceAnswers[r] = ansStr;
+
       if (isVoice) {
-        state.voiceStatus[r] = 'correct';
-        state.voiceAnswers[r] = String(correct);
         voiceLockedRowKey = key;
         voiceAcceptUntil = Date.now() + 550;
-      } else {
-        state.status[r] = 'correct';
-        state.answers[r] = String(correct);
       }
 
-      if (targetInp) {
-        targetInp.value = String(correct);
-        targetInp.disabled = true;
+      if (keyInp) {
+        keyInp.value = ansStr;
+        keyInp.disabled = true;
       }
+      if (voiceInp) {
+        voiceInp.value = ansStr;
+        voiceInp.disabled = true;
+      }
+      if (rowEl) {
+        rowEl.classList.remove('wrong', 'current');
+        rowEl.classList.add('correct');
+      }
+
       playSuccess();
 
-      const bothDone = state.status[r] === 'correct' && state.voiceStatus[r] === 'correct';
-      if (bothDone) {
-        rowTransitioning = true;
-        if (rowEl) {
-          rowEl.classList.remove('wrong', 'current');
-          rowEl.classList.add('correct');
-        }
-        if (r < ROWS_PER_COL - 1) {
-          setTimeout(() => {
-            activeRowIdx = r + 1;
-            clearVoiceMemory(true);
-            rowTransitioning = false;
-            highlightCurrentRow();
-            focusCurrentRow();
-          }, 160);
-        } else {
-          setTimeout(() => {
-            clearVoiceMemory(true);
-            rowTransitioning = false;
-            finishColumnTrial();
-          }, 180);
-        }
+      if (r < ROWS_PER_COL - 1) {
+        setTimeout(() => {
+          activeRowIdx = r + 1;
+          clearVoiceMemory(true);
+          rowTransitioning = false;
+          highlightCurrentRow();
+          focusCurrentRow();
+        }, 160);
+      } else {
+        setTimeout(() => {
+          clearVoiceMemory(true);
+          rowTransitioning = false;
+          finishColumnTrial();
+        }, 180);
       }
     } else {
-      if (isVoice) state.voiceStatus[r] = 'wrong';
-      else state.status[r] = 'wrong';
+      state.status[r] = 'wrong';
+      state.voiceStatus[r] = 'wrong';
       state.hadErrorInTrial = true;
       if (rowEl) {
         rowEl.classList.remove('correct');
@@ -1374,20 +1375,20 @@ function updateTimerUI() {
       clearRowTimer(key);
       const t = setTimeout(() => {
         clearTimers.delete(key);
-        if (isVoice && state.voiceStatus[r] === 'wrong') {
+        if (state.status[r] === 'wrong' || state.voiceStatus[r] === 'wrong') {
+          state.answers[r] = '';
           state.voiceAnswers[r] = '';
+          state.status[r] = '';
           state.voiceStatus[r] = '';
           clearVoiceMemory(true);
-          if (targetInp) targetInp.value = '';
-        } else if (!isVoice && state.status[r] === 'wrong') {
-          state.answers[r] = '';
-          state.status[r] = '';
-          if (targetInp) {
-            targetInp.value = '';
-            targetInp.focus();
-          }
+
+          const freshKey = document.getElementById(`inp-${cIdx}-${r}`);
+          const freshVoice = document.getElementById(`vinp-${cIdx}-${r}`);
+          if (freshKey) freshKey.value = '';
+          if (freshVoice) freshVoice.value = '';
+          if (rowEl) rowEl.classList.remove('wrong');
+          if (freshKey && !freshKey.disabled) freshKey.focus();
         }
-        if (rowEl) rowEl.classList.remove('wrong');
       }, 350);
       clearTimers.set(key, t);
     }
@@ -1395,9 +1396,7 @@ function updateTimerUI() {
 
   async function finishColumnTrial() {
     const state = colState[activeCol];
-    const allCorrect = state.status.every(s => s === 'correct')
-      && state.voiceStatus.every(s => s === 'correct')
-      && !state.hadErrorInTrial;
+    const allCorrect = state.status.every(s => s === 'correct') && !state.hadErrorInTrial;
     if (!allCorrect) {
       playError();
       resetBoardForNextTrial();
@@ -1523,7 +1522,7 @@ function updateTimerUI() {
 
       const r = activeRowIdx;
       const state = colState[activeCol];
-      if (!state || state.voiceStatus[r] === 'correct') return;
+      if (!state || state.status[r] === 'correct' || state.voiceStatus[r] === 'correct') return;
 
       const key = rowKey(activeCol, r);
       if (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil) return;
@@ -1695,4 +1694,3 @@ function updateTimerUI() {
 </script>
 </body>
 </html>
-
