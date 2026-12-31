@@ -144,6 +144,36 @@
     .pill span.val { color: var(--warn); font-size: 0.96rem; }
     .pill.danger-time { border-color: var(--danger); color: #fecaca; }
 
+    .mode-checks {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 10px;
+      padding: 4px 8px;
+      height: 38px;
+    }
+    .chk-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--text);
+      cursor: pointer;
+      white-space: nowrap;
+      padding: 2px 4px;
+      border-radius: 6px;
+    }
+    .chk-pill input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
+      cursor: pointer;
+      margin: 0;
+    }
+
     /* Views */
     .view-center {
       display: flex;
@@ -517,6 +547,20 @@
     </div>
 
     <div class="toolbar-actions">
+      <div class="mode-checks hidden" id="modeChecks">
+        <label class="chk-pill" title="Enable/Disable Text-to-Speech">
+          <input type="checkbox" id="chkTts" checked onchange="onModeOptionChange('tts')" />
+          <span id="lblChkTts">TTS</span>
+        </label>
+        <label class="chk-pill" title="Enable/Disable Voice Input (STT)">
+          <input type="checkbox" id="chkStt" checked onchange="onModeOptionChange('stt')" />
+          <span id="lblChkStt">STT</span>
+        </label>
+        <label class="chk-pill" title="Enable/Disable Keyboard Input">
+          <input type="checkbox" id="chkKey" checked onchange="onModeOptionChange('key')" />
+          <span id="lblChkKey">Keyboard</span>
+        </label>
+      </div>
       <button class="icon-btn hidden" id="btnSubmitLevel" onclick="submitLevel()" disabled>📤 <span id="lblSubmit">Submit</span></button>
       <button class="icon-btn hidden" id="micBtn" onclick="toggleContinuousMic()">🎤 <span id="micLabel">Mic Off</span></button>
       <button class="icon-btn active hidden" id="btnHint" onclick="toggleVisuals()">👁️ <span id="lblHint">Dots</span></button>
@@ -604,6 +648,9 @@
   // App State
   let lang = 'en';
   let showDots = true;
+  let optTts = true;
+  let optStt = true;
+  let optKey = true;
   let session = null;
   let serverProgress = {};
   let currentView = 'auth'; // 'auth' | 'lobby' | 'game'
@@ -765,6 +812,7 @@
     document.getElementById('btnSubmitLevel').classList.toggle('hidden', !isGame);
     document.getElementById('micBtn').classList.toggle('hidden', !isGame);
     document.getElementById('btnHint').classList.toggle('hidden', !isGame);
+    document.getElementById('modeChecks').classList.toggle('hidden', !isGame);
     document.getElementById('btnLogout').classList.toggle('hidden', isAuth);
 
     if (isGame) {
@@ -992,6 +1040,45 @@
     }
   }
 
+  function onModeOptionChange(which) {
+    const chkTts = document.getElementById('chkTts');
+    const chkStt = document.getElementById('chkStt');
+    const chkKey = document.getElementById('chkKey');
+
+    // Keep at least one input method (STT or Keyboard) enabled
+    if (!chkStt.checked && !chkKey.checked) {
+      if (which === 'stt') chkStt.checked = true;
+      if (which === 'key') chkKey.checked = true;
+      syncMessage = lang === 'en' ? 'Keep at least STT or Keyboard enabled.' : 'குரல் அல்லது விசை இரண்டில் ஒன்றை இயக்கவும்.';
+      renderBoard();
+      return;
+    }
+
+    optTts = chkTts.checked;
+    optStt = chkStt.checked;
+    optKey = chkKey.checked;
+
+    if (!optStt) {
+      micEnabled = false;
+      autoMicDesired = false;
+      ttsMutedMic = false;
+      stopRecognitionForTts();
+    } else if (which === 'stt' && optStt && currentView === 'game' && !levelSubmitted && !timeExpired) {
+      enableMicOnStart();
+    }
+
+    if (!optTts && window.speechSynthesis) {
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+    }
+
+    syncMessage = '';
+    updateMicButtonUI();
+    renderBoard();
+    if (currentView === 'game' && !levelSubmitted && !timeExpired) {
+      focusCurrentRow();
+    }
+  }
+
   function updateTimerUI() {
     const m = String(Math.floor(remainingSec / 60)).padStart(2, '0');
     const s = String(remainingSec % 60).padStart(2, '0');
@@ -1118,14 +1205,17 @@
 
     const hdrRow = document.createElement('div');
     hdrRow.className = 'box-header-row';
-    hdrRow.innerHTML = `<span class="box-header-lbl">${lang === 'en' ? '🎤 Voice' : '🎤 குரல்'}</span><span class="box-header-lbl">${lang === 'en' ? '⌨️ Key' : '⌨️ விசை'}</span>`;
+    let hdrHtml = '';
+    if (optStt) hdrHtml += `<span class="box-header-lbl">${lang === 'en' ? '🎤 Voice' : '🎤 குரல்'}</span>`;
+    if (optKey) hdrHtml += `<span class="box-header-lbl">${lang === 'en' ? '⌨️ Key' : '⌨️ விசை'}</span>`;
+    hdrRow.innerHTML = hdrHtml;
     rowsList.appendChild(hdrRow);
 
     for (let r = 0; r < ROWS_PER_COL; r++) {
       const multiplier = col.start + r;
       const keyDone = state.status[r] === 'correct';
       const voiceDone = state.voiceStatus[r] === 'correct';
-      const isRowCorrect = keyDone && voiceDone;
+      const isRowCorrect = (!optStt || voiceDone) && (!optKey || keyDone);
       const isCurrentRow = !locked && r === activeRowIdx && !isRowCorrect;
 
       const rowStatus = (state.status[r] === 'wrong' || state.voiceStatus[r] === 'wrong')
@@ -1195,8 +1285,8 @@
         if (e.key === 'Enter') handleInputValue(cIdx, r, multiplier, e.target.value, true, 'typed');
       });
 
-      inputsWrap.appendChild(voiceInput);
-      inputsWrap.appendChild(keyInput);
+      if (optStt) inputsWrap.appendChild(voiceInput);
+      if (optKey) inputsWrap.appendChild(keyInput);
 
       rowDiv.appendChild(eqText);
       rowDiv.appendChild(inputsWrap);
@@ -1403,7 +1493,7 @@
         }
       }
 
-      const bothDone = state.status[r] === 'correct' && state.voiceStatus[r] === 'correct';
+      const bothDone = (!optStt || state.voiceStatus[r] === 'correct') && (!optKey || state.status[r] === 'correct');
 
       if (!bothDone) {
         if (rowEl) rowEl.classList.remove('wrong');
@@ -1481,7 +1571,7 @@
 
   async function finishColumnTrial() {
     const state = colState[activeCol];
-    const allCorrect = state.status.every((s, idx) => s === 'correct' && state.voiceStatus[idx] === 'correct') && !state.hadErrorInTrial;
+    const allCorrect = state.status.every((s, idx) => (!optKey || s === 'correct') && (!optStt || state.voiceStatus[idx] === 'correct')) && !state.hadErrorInTrial;
     if (!allCorrect) {
       playError();
       resetBoardForNextTrial();
@@ -1692,7 +1782,10 @@
   function updateMicButtonUI() {
     const btn = document.getElementById('micBtn');
     const lbl = document.getElementById('micLabel');
-    if (btn) btn.classList.toggle('listening', micEnabled);
+    if (btn) {
+      btn.disabled = !optStt;
+      btn.classList.toggle('listening', micEnabled && optStt);
+    }
     if (lbl) lbl.textContent = micEnabled ? (lang === 'en' ? 'Mic On' : 'கேட்கிறது') : (lang === 'en' ? 'Mic Off' : 'மைக் அணை');
     syncMicReadyVisuals();
   }
@@ -1723,8 +1816,8 @@
   }
 
   function speakQuestionWithAnswer(multiplier, table, answer, onDone) {
-    if (!('speechSynthesis' in window)) {
-      setTimeout(() => { if (typeof onDone === 'function') onDone(); }, 180);
+    if (!optTts || !('speechSynthesis' in window)) {
+      setTimeout(() => { if (typeof onDone === 'function') onDone(); }, 140);
       return;
     }
     let finished = false;
@@ -1772,6 +1865,9 @@
     document.getElementById('btnVerifyOtp').textContent = lang === 'en' ? 'Verify OTP & Start' : 'சரிபார்த்து தொடங்கு';
     document.getElementById('btnChangeEmail').textContent = lang === 'en' ? '← Change Email / Resend OTP' : '← மின்னஞ்சல் மாற்று / மீண்டும் அனுப்பு';
     document.getElementById('lblRefresh').textContent = lang === 'en' ? 'Refresh' : 'புதுப்பி';
+    document.getElementById('lblChkTts').textContent = lang === 'en' ? 'TTS' : 'ஒலி';
+    document.getElementById('lblChkStt').textContent = lang === 'en' ? 'STT' : 'குரல்';
+    document.getElementById('lblChkKey').textContent = lang === 'en' ? 'Keyboard' : 'விசை';
 
     if (currentView === 'game') {
       const cfg = LEVEL_CONFIG[currentLevel];
