@@ -1208,35 +1208,49 @@
       const inputsWrap = document.createElement('div');
       inputsWrap.className = 'eq-inputs';
 
+      const kbFallbackActive = !!(state.kbFallbackRow && state.kbFallbackRow[r]) && !optKey;
       const voiceInput = document.createElement('input');
-      voiceInput.type = 'text';
-      voiceInput.inputMode = 'none';
-      voiceInput.readOnly = true;
+      voiceInput.type = kbFallbackActive ? 'number' : 'text';
+      voiceInput.inputMode = kbFallbackActive ? 'numeric' : 'none';
+      voiceInput.readOnly = !kbFallbackActive;
       voiceInput.tabIndex = 0;
-      voiceInput.setAttribute('readonly', 'readonly');
+      if (!kbFallbackActive) {
+        voiceInput.setAttribute('readonly', 'readonly');
+      } else {
+        voiceInput.removeAttribute('readonly');
+      }
       voiceInput.setAttribute('autocomplete', 'off');
       voiceInput.className = 'inline-input voice-box' + (voiceDone ? ' box-done' : '');
-      if (isCurrentRow && !voiceDone && micEnabled && !ttsMutedMic && !isTtsSpeaking && Date.now() >= ttsSpeakingUntil) {
+      if (isCurrentRow && !voiceDone && !kbFallbackActive && micEnabled && !ttsMutedMic && !isTtsSpeaking && Date.now() >= ttsSpeakingUntil) {
         voiceInput.classList.add('mic-ready');
       }
       voiceInput.id = `vinp-${cIdx}-${r}`;
-      voiceInput.placeholder = lang === 'en' ? 'Mic' : 'குரல்';
+      voiceInput.placeholder = kbFallbackActive
+        ? (lang === 'en' ? 'Type' : 'தட்டச்சு')
+        : (lang === 'en' ? 'Mic' : 'குரல்');
       voiceInput.value = state.voiceAnswers[r];
       voiceInput.disabled = locked || voiceDone || r !== activeRowIdx;
       voiceInput.setAttribute('onpaste', 'return false;');
-      voiceInput.addEventListener('keydown', (e) => { e.preventDefault(); });
-      voiceInput.addEventListener('beforeinput', (e) => { e.preventDefault(); });
-      voiceInput.addEventListener('click', () => {
-        if (!locked && !rowTransitioning && !voiceDone && optStt) {
-          if (activeRowIdx !== r) {
-            activeRowIdx = r;
-            highlightCurrentRow();
-            updateObjectsPanel(cIdx, multiplier);
+      if (kbFallbackActive) {
+        voiceInput.addEventListener('input', (e) => handleInputValue(cIdx, r, multiplier, e.target.value, false, 'voice'));
+        voiceInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') handleInputValue(cIdx, r, multiplier, e.target.value, true, 'voice');
+        });
+      } else {
+        voiceInput.addEventListener('keydown', (e) => { e.preventDefault(); });
+        voiceInput.addEventListener('beforeinput', (e) => { e.preventDefault(); });
+        voiceInput.addEventListener('click', () => {
+          if (!locked && !rowTransitioning && !voiceDone && optStt) {
+            if (activeRowIdx !== r) {
+              activeRowIdx = r;
+              highlightCurrentRow();
+              updateObjectsPanel(cIdx, multiplier);
+            }
+            clearVoiceMemory(true);
+            startContinuousMic();
           }
-          clearVoiceMemory(true);
-          startContinuousMic();
-        }
-      });
+        });
+      }
 
       const keyInput = document.createElement('input');
       keyInput.type = 'number';
@@ -1263,7 +1277,7 @@
       });
 
       if (optStt) inputsWrap.appendChild(voiceInput);
-      if (optKey || (state.kbFallbackRow && state.kbFallbackRow[r])) inputsWrap.appendChild(keyInput);
+      if (optKey) inputsWrap.appendChild(keyInput);
 
       rowDiv.appendChild(eqText);
       rowDiv.appendChild(inputsWrap);
@@ -1419,11 +1433,15 @@
     const keyInp = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
     const fallbackActive = state && state.kbFallbackRow && state.kbFallbackRow[activeRowIdx];
 
-    // If 1st voice attempt failed (fallback active), enable & focus KB box for 2nd attempt
-    if (fallbackActive && keyInp && !keyInp.disabled) {
-      keyInp.focus();
+    // If 1st voice attempt failed (fallback active), enable & focus that SAME box for keyboard input
+    if (fallbackActive && !optKey && voiceInp && !voiceInp.disabled) {
+      voiceInp.type = 'number';
+      voiceInp.inputMode = 'numeric';
+      voiceInp.readOnly = false;
+      voiceInp.removeAttribute('readonly');
+      voiceInp.focus();
       if (isTouchOnlyDevice()) {
-        try { keyInp.click(); } catch (e) {}
+        try { voiceInp.click(); } catch (e) {}
       }
     } else if (optStt && voiceInp && !voiceInp.disabled) {
       // When mic is ready for 1st attempt: place cursor in the voice box ONLY (no soft keyboard popup)
@@ -1547,13 +1565,15 @@
         if (state.voiceFailCount[r] >= 1 && !optKey) {
           state.kbFallbackRow[r] = true;
           renderBoard();
-          const freshKey = document.getElementById(`inp-${cIdx}-${r}`);
-          if (freshKey && !freshKey.disabled) {
-            freshKey.disabled = false;
-            freshKey.readOnly = false;
-            freshKey.focus();
+          const sameBox = document.getElementById(`vinp-${cIdx}-${r}`);
+          if (sameBox && !sameBox.disabled) {
+            sameBox.type = 'number';
+            sameBox.inputMode = 'numeric';
+            sameBox.readOnly = false;
+            sameBox.removeAttribute('readonly');
+            sameBox.focus();
             if (isTouchOnlyDevice()) {
-              try { freshKey.click(); } catch (e) {}
+              try { sameBox.click(); } catch (e) {}
             }
           }
           return;
