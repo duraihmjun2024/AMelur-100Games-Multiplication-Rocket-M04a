@@ -1212,6 +1212,7 @@
       voiceInput.type = 'text';
       voiceInput.inputMode = 'none';
       voiceInput.readOnly = true;
+      voiceInput.tabIndex = 0;
       voiceInput.setAttribute('readonly', 'readonly');
       voiceInput.setAttribute('autocomplete', 'off');
       voiceInput.className = 'inline-input voice-box' + (voiceDone ? ' box-done' : '');
@@ -1405,12 +1406,29 @@
     syncMicReadyVisuals();
   }
 
+  function isTouchOnlyDevice() {
+    return (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window && navigator.maxTouchPoints > 0);
+  }
+
   function focusCurrentRow() {
     if (levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS) return;
     clearVoiceMemory(true);
     const mult = COLUMNS[activeCol].start + activeRowIdx;
+    const state = colState[activeCol];
+    const voiceInp = document.getElementById(`vinp-${activeCol}-${activeRowIdx}`);
     const keyInp = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
-    if (keyInp && !keyInp.disabled) {
+    const fallbackActive = state && state.kbFallbackRow && state.kbFallbackRow[activeRowIdx];
+
+    // If 1st voice attempt failed (fallback active), enable & focus KB box for 2nd attempt
+    if (fallbackActive && keyInp && !keyInp.disabled) {
+      keyInp.focus();
+      if (isTouchOnlyDevice()) {
+        try { keyInp.click(); } catch (e) {}
+      }
+    } else if (optStt && voiceInp && !voiceInp.disabled) {
+      // When mic is ready for 1st attempt: place cursor in the voice box ONLY (no soft keyboard popup)
+      voiceInp.focus({ preventScroll: true });
+    } else if (keyInp && !keyInp.disabled) {
       keyInp.focus();
     }
     updateObjectsPanel(activeCol, mult);
@@ -1530,7 +1548,14 @@
           state.kbFallbackRow[r] = true;
           renderBoard();
           const freshKey = document.getElementById(`inp-${cIdx}-${r}`);
-          if (freshKey && !freshKey.disabled) freshKey.focus();
+          if (freshKey && !freshKey.disabled) {
+            freshKey.disabled = false;
+            freshKey.readOnly = false;
+            freshKey.focus();
+            if (isTouchOnlyDevice()) {
+              try { freshKey.click(); } catch (e) {}
+            }
+          }
           return;
         }
       } else {
