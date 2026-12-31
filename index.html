@@ -663,6 +663,7 @@
   let colState = [];
 
   let trialsCompletedInLevel = 0;
+  let colTrialsCompleted = 0;
   let levelSubmitted = false;
   let trialSaving = false;
   let submittingLevel = false;
@@ -1010,6 +1011,7 @@
     initColState();
     activeCol = 0;
     activeRowIdx = 0;
+    colTrialsCompleted = 0;
     updateSubmitButtonUI();
     updateTimerUI();
     renderBoard();
@@ -1109,6 +1111,7 @@
     rowTransitioning = false;
     activeCol = 0;
     activeRowIdx = 0;
+    colTrialsCompleted = 0;
     initColState();
     renderBoard();
     focusCurrentRow();
@@ -1164,7 +1167,7 @@
 
     const badge = document.createElement('div');
     badge.className = 'trial-badge';
-    badge.textContent = `${trialsCompletedInLevel}/${REQUIRED_TRIALS}`;
+    badge.textContent = `C${cIdx + 1}: ${colTrialsCompleted}/${REQUIRED_TRIALS} • L: ${trialsCompletedInLevel}/${REQUIRED_TRIALS}`;
 
     header.appendChild(title);
     header.appendChild(syncEl);
@@ -1596,11 +1599,36 @@
       return;
     }
 
+    colTrialsCompleted++;
+    if (colTrialsCompleted < REQUIRED_TRIALS) {
+      // Repeat the SAME column until 3 trials are completed
+      state.answers = Array(ROWS_PER_COL).fill('');
+      state.voiceAnswers = Array(ROWS_PER_COL).fill('');
+      state.status = Array(ROWS_PER_COL).fill('');
+      state.voiceStatus = Array(ROWS_PER_COL).fill('');
+      state.voiceFailCount = Array(ROWS_PER_COL).fill(0);
+      state.kbFallbackRow = Array(ROWS_PER_COL).fill(false);
+      state.hadErrorInTrial = false;
+      activeRowIdx = 0;
+      clearVoiceMemory(true);
+      syncMessage = lang === 'en'
+        ? `Col ${activeCol + 1} Trial ${colTrialsCompleted}/${REQUIRED_TRIALS} done! Repeat.`
+        : `பத்தி ${activeCol + 1} முயற்சி ${colTrialsCompleted}/${REQUIRED_TRIALS} முடிந்தது! மீண்டும்.`;
+      playSuccess();
+      setTimeout(() => { renderBoard(); focusCurrentRow(); }, 180);
+      return;
+    }
+
+    // All 3 trials for this column are finished -> move to next column
     state.done = true;
+    colTrialsCompleted = 0;
     if (activeCol < COLUMNS.length - 1) {
       activeCol++;
       activeRowIdx = 0;
       clearVoiceMemory(true);
+      syncMessage = lang === 'en'
+        ? `Column ${activeCol + 1} unlocked!`
+        : `பத்தி ${activeCol + 1} தொடங்குகிறது!`;
       playSuccess();
       setTimeout(() => { renderBoard(); focusCurrentRow(); }, 180);
       return;
@@ -1685,8 +1713,10 @@
 
   // --- Speech Recognition (Tap / Click Only, Fresh Session Per Tap) ---
   function stopRecognitionCompletely() {
+    if (micRestartTimer) { clearTimeout(micRestartTimer); micRestartTimer = null; }
+    micRunning = false;
     if (recognition) {
-      try { recognition.onresult = null; recognition.onend = null; recognition.onerror = null; } catch (e) {}
+      try { recognition.onstart = null; recognition.onresult = null; recognition.onend = null; recognition.onerror = null; } catch (e) {}
       try { recognition.abort(); } catch (e) {
         try { recognition.stop(); } catch (e2) {}
       }
@@ -1746,7 +1776,14 @@
     return '';
   }
 
-  function startContinuousMic() {
+  let micRunning = false;
+  let micRestartTimer = null;
+
+  function isAndroidOrTouch() {
+    return /Android/i.test(navigator.userAgent || '') || isTouchOnlyDevice();
+  }
+
+  function startContinuousMic(forceRestart = false) {
     if (!optStt || currentView !== 'game' || levelSubmitted) return;
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
@@ -1755,19 +1792,39 @@
       return;
     }
 
+    const targetLang = lang === 'en' ? 'en-IN' : 'ta-IN';
+
+    // Reuse existing mic session on tablets/smartboards so the browser NEVER re-prompts permission per column
+    if (recognition && !forceRestart) {
+      recognition.lang = targetLang;
+      micEnabled = true;
+      autoMicDesired = true;
+      updateMicButtonUI();
+      if (!micRunning) {
+        try { recognition.start(); } catch (e) {}
+      }
+      return;
+    }
+
     stopRecognitionCompletely();
     clearVoiceMemory(true);
 
     const rec = new SR();
-    rec.continuous = true;
+    // On Android tablets/smartboards, continuous=false + clean restart avoids silent freeze & permission loops
+    rec.continuous = !isAndroidOrTouch();
     rec.interimResults = true;
     rec.maxAlternatives = 1;
-    rec.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
+    rec.lang = targetLang;
     recognition = rec;
 
     micEnabled = true;
     autoMicDesired = true;
     updateMicButtonUI();
+
+    rec.onstart = () => {
+      micRunning = true;
+      syncMicReadyVisuals();
+    };
 
     rec.onresult = (event) => {
       if (
@@ -1814,8 +1871,14 @@
     };
 
     rec.onend = () => {
+      micRunning = false;
+      if (micRestartTimer) { clearTimeout(micRestartTimer); micRestartTimer = null; }
       if (optStt && micEnabled && !ttsMutedMic && !isTtsSpeaking && currentView === 'game' && !levelSubmitted) {
-        try { rec.start(); } catch (e) {}
+        micRestartTimer = setTimeout(() => {
+          if (optStt && micEnabled && !ttsMutedMic && !isTtsSpeaking && currentView === 'game' && !levelSubmitted) {
+            try { rec.start(); } catch (e) {}
+          }
+        }, 120);
       }
       syncMicReadyVisuals();
     };
@@ -1961,7 +2024,9 @@
       updateMicButtonUI();
       updateSubmitButtonUI();
       renderBoard();
-      if (recognition) recognition.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
+      if (recognition) {
+        recognition.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
+      }
       focusCurrentRow();
     } else if (currentView === 'lobby') {
       document.getElementById('uiTitle').textContent = lang === 'en' ? 'Multiplication Rocket' : 'பெருக்கல் ராக்கெட்';
