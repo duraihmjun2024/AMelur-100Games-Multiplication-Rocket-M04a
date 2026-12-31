@@ -1097,6 +1097,7 @@
       voiceAnswers: Array(ROWS_PER_COL).fill(''),
       status: Array(ROWS_PER_COL).fill(''),
       voiceStatus: Array(ROWS_PER_COL).fill(''),
+      voiceFailCount: Array(ROWS_PER_COL).fill(0),
       hadErrorInTrial: false
     }));
   }
@@ -1467,7 +1468,10 @@
         }
       }
 
-      const bothDone = (!optStt || state.voiceStatus[r] === 'correct') && (!optKey || state.status[r] === 'correct');
+      const fallbackUsed = (state.voiceFailCount && state.voiceFailCount[r] >= 1);
+      const bothDone = fallbackUsed
+        ? (state.voiceStatus[r] === 'correct' || state.status[r] === 'correct')
+        : ((!optStt || state.voiceStatus[r] === 'correct') && (!optKey || state.status[r] === 'correct'));
 
       if (!bothDone) {
         if (rowEl) rowEl.classList.remove('wrong');
@@ -1518,8 +1522,19 @@
       if (isVoice) {
         state.voiceAnswers[r] = '';
         state.voiceStatus[r] = '';
+        state.voiceFailCount[r] = (state.voiceFailCount[r] || 0) + 1;
         if (voiceInp) voiceInp.value = '';
         clearVoiceMemory(true);
+        if (state.voiceFailCount[r] === 1 && !optKey) {
+          optKey = true;
+          const chkKey = document.getElementById('chkKey');
+          if (chkKey) chkKey.checked = true;
+          syncMessage = lang === 'en' ? '1st voice attempt missed — Keyboard shown.' : '1வது குரல் முயற்சி தவறு — விசைப்பலகை திறக்கப்பட்டது.';
+          renderBoard();
+          const freshKey = document.getElementById(`inp-${cIdx}-${r}`);
+          if (freshKey && !freshKey.disabled) freshKey.focus();
+          return;
+        }
       } else {
         state.answers[r] = '';
         state.status[r] = '';
