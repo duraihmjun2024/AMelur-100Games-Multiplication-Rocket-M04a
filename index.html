@@ -1098,6 +1098,7 @@
       status: Array(ROWS_PER_COL).fill(''),
       voiceStatus: Array(ROWS_PER_COL).fill(''),
       voiceFailCount: Array(ROWS_PER_COL).fill(0),
+      kbFallbackRow: Array(ROWS_PER_COL).fill(false),
       hadErrorInTrial: false
     }));
   }
@@ -1261,7 +1262,7 @@
       });
 
       if (optStt) inputsWrap.appendChild(voiceInput);
-      if (optKey) inputsWrap.appendChild(keyInput);
+      if (optKey || (state.kbFallbackRow && state.kbFallbackRow[r])) inputsWrap.appendChild(keyInput);
 
       rowDiv.appendChild(eqText);
       rowDiv.appendChild(inputsWrap);
@@ -1451,7 +1452,7 @@
         state.voiceStatus[r] = 'correct';
         state.voiceAnswers[r] = ansStr;
         voiceLockedRowKey = key;
-        voiceAcceptUntil = Date.now() + 350;
+        voiceAcceptUntil = 0;
         if (voiceInp) {
           voiceInp.value = ansStr;
           voiceInp.disabled = true;
@@ -1468,7 +1469,7 @@
         }
       }
 
-      const fallbackUsed = (state.voiceFailCount && state.voiceFailCount[r] >= 1);
+      const fallbackUsed = (state.kbFallbackRow && state.kbFallbackRow[r]);
       const bothDone = fallbackUsed
         ? (state.voiceStatus[r] === 'correct' || state.status[r] === 'correct')
         : ((!optStt || state.voiceStatus[r] === 'correct') && (!optKey || state.status[r] === 'correct'));
@@ -1501,8 +1502,8 @@
           state.voiceStatus[activeRowIdx] = '';
           state.answers[activeRowIdx] = '';
           state.status[activeRowIdx] = '';
+          state.kbFallbackRow[r] = false;
           clearVoiceMemory(true);
-          voiceAcceptUntil = Date.now() + 300;
           rowTransitioning = false;
           renderBoard();
           focusCurrentRow();
@@ -1516,7 +1517,7 @@
         }
       };
 
-      setTimeout(advanceAfterAnswer, 150);
+      setTimeout(advanceAfterAnswer, 0);
     } else {
       // Only accept the right answer; clear wrong voice attempt immediately so mic stays ready
       if (isVoice) {
@@ -1525,11 +1526,8 @@
         state.voiceFailCount[r] = (state.voiceFailCount[r] || 0) + 1;
         if (voiceInp) voiceInp.value = '';
         clearVoiceMemory(true);
-        if (state.voiceFailCount[r] === 1 && !optKey) {
-          optKey = true;
-          const chkKey = document.getElementById('chkKey');
-          if (chkKey) chkKey.checked = true;
-          syncMessage = lang === 'en' ? '1st voice attempt missed — Keyboard shown.' : '1வது குரல் முயற்சி தவறு — விசைப்பலகை திறக்கப்பட்டது.';
+        if (state.voiceFailCount[r] >= 1 && !optKey) {
+          state.kbFallbackRow[r] = true;
           renderBoard();
           const freshKey = document.getElementById(`inp-${cIdx}-${r}`);
           if (freshKey && !freshKey.disabled) freshKey.focus();
@@ -1651,6 +1649,7 @@
     }
   }
 
+  // Local zero-latency token-to-digit parser (runs locally in JS without external API calls)
   function extractSpokenDigits(raw) {
     if (!raw) return '';
     let s = String(raw).toLowerCase().trim();
