@@ -16,6 +16,8 @@
       --warn: #f59e0b;
       --ready-bg: #ffedd5;
       --ready-border: #fb923c;
+      --mic-ready-bg: #fef08a;
+      --mic-ready-border: #eab308;
       --text: #f8fafc;
       --muted: #94a3b8;
     }
@@ -421,8 +423,14 @@
     .inline-input.voice-box {
       border-color: var(--accent);
     }
+    .inline-input.voice-box.mic-ready:not(:disabled) {
+      background: var(--mic-ready-bg);
+      color: #0f172a;
+      border-color: var(--mic-ready-border);
+      box-shadow: 0 0 0 3px rgba(234, 179, 8, 0.4);
+    }
     .inline-input:focus,
-    .eq-row.current .inline-input:not(:disabled) {
+    .eq-row.current .inline-input:not(:disabled):not(.voice-box) {
       background: var(--ready-bg);
       color: #0f172a;
       border-color: var(--ready-border);
@@ -491,6 +499,10 @@
     }
   </style>
 </head>
+
+
+
+
 <body>
 <div class="app">
   <!-- Unified Compact Topbar -->
@@ -566,7 +578,417 @@
   <main class="columns-grid hidden" id="gameView"></main>
 </div>
 
-<script>
+
+
+
+
+
+
+  <script>
+  const API_URL = 'https://script.google.com/macros/s/AKfycbwgYpri4_sW3oT5cnbsUL1PO273siFCjY7CpYfdM2oDAQNF4CarMkFlRT_TXlnkr7E/exec';
+  const SESSION_KEY = 'mr_otp_session_v1';
+
+  const LEVEL_CONFIG = {
+    1: { level: 1, tables: [1, 2, 3, 4, 5],     range: '1–5',   timeMin: 3,  limitSec: 3 * 60 },
+    2: { level: 2, tables: [6, 7, 8, 9, 10],    range: '6–10',  timeMin: 6,  limitSec: 6 * 60 },
+    3: { level: 3, tables: [11, 12, 13, 14, 15], range: '11–15', timeMin: 9,  limitSec: 9 * 60 },
+    4: { level: 4, tables: [16, 17, 18, 19, 20], range: '16–20', timeMin: 10, limitSec: 10 * 60 }
+  };
+
+  const COLUMNS = [
+    { start: 0, end: 5 },
+    { start: 5, end: 10 },
+    { start: 10, end: 15 },
+    { start: 15, end: 20 }
+  ];
+  const ROWS_PER_COL = 6;
+  const REQUIRED_TRIALS = 3;
+
+  const neonColors = [
+    '#22d3ee', '#f472b6', '#a3e635', '#fbbf24', '#fb923c',
+    '#c084fc', '#34d399', '#f87171', '#60a5fa', '#e879f9'
+  ];
+
+  // App State
+  let lang = 'en';
+  let showDots = true;
+  let session = null;
+  let serverProgress = {};
+  let currentView = 'auth'; // 'auth' | 'lobby' | 'game'
+
+  // Active Level Game State
+  let currentLevel = 1;
+  let selectedTable = 1;
+  let activeCol = 0;
+  let activeRowIdx = 0;
+  let colState = [];
+
+  let trialsCompletedInLevel = 0;
+  let levelSubmitted = false;
+  let trialSaving = false;
+  let submittingLevel = false;
+
+  let remainingSec = 180;
+  let elapsedLevelSec = 0;
+  let timerInterval = null;
+  let timeExpired = false;
+
+  // Speech, Echo Guard & Audio
+  let recognition = null;
+  let micEnabled = false;
+  let autoMicDesired = false;
+  let lastVoiceText = '';
+  let syncMessage = '';
+  let audioCtx = null;
+
+  let isTtsSpeaking = false;
+  let ttsSpeakingUntil = 0;
+  let ttsResumeTimer = null;
+
+  // Guards against duplicate/spillover voice writes & auto-clear races
+  let rowTransitioning = false;
+  let voiceLockedRowKey = '';
+  let voiceAcceptUntil = 0;
+  const clearTimers = new Map();
+
+  function rowKey(cIdx, r) {
+    return `${currentLevel}:${selectedTable}:${trialsCompletedInLevel}:${cIdx}:${r}`;
+  }
+
+  function clearRowTimer(key) {
+    if (clearTimers.has(key)) {
+      clearTimeout(clearTimers.get(key));
+      clearTimers.delete(key);
+    }
+  }
+
+  function clearAllRowTimers() {
+    clearTimers.forEach(t => clearTimeout(t));
+    clearTimers.clear();
+  }
+
+  function clearVoiceMemory(clearChip = true) {
+    lastVoiceText = '';
+    voiceLockedRowKey = '';
+    voiceAcceptUntil = 0;
+    if (clearChip) {
+      const chip = document.getElementById('activeVoiceChip');
+      if (chip && chip.lastElementChild) chip.lastElementChild.textContent = '';
+    }
+  }
+
+  function playTone(freq, type = 'sine', duration = 0.12) {
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      gain.gain.setValueAtTime(0.14, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + duration);
+    } catch (e) {}
+  }
+
+  // Wrong answers only; right-answer sound removed
+  function playSuccess() {}
+  function playError() { playTone(210, 'sawtooth', 0.22); }
+
+  function showMsg(elId, text, type = 'info') {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    el.className = 'status-msg ' + type;
+    el.textContent = text;
+  }
+  function clearMsg(elId) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    el.className = 'status-msg';
+    el.textContent = '';
+  }
+
+  async function apiPost(payload) {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload)
+    });
+    return await res.json();
+  }
+
+  function saveSession(s) {
+    session = s;
+    localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+  }
+  function loadSession() {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+
+  function stopTimer() {
+    if (timerInterval) {
+      clearInterval(timerInterval);
+      timerInterval = null;
+    }
+  }
+
+  function formatSecToHms(sec) {
+    const sTotal = Math.max(0, Math.floor(sec));
+    const h = String(Math.floor(sTotal / 3600)).padStart(2, '0');
+    const m = String(Math.floor((sTotal % 3600) / 60)).padStart(2, '0');
+    const s = String(sTotal % 60).padStart(2, '0');
+    return `${h}h:${m}m:${s}s`;
+  }
+
+  // --- View Switching ---
+  function setView(view) {
+    currentView = view;
+    const isAuth = view === 'auth';
+    const isLobby = view === 'lobby';
+    const isGame = view === 'game';
+
+    document.getElementById('authView').classList.toggle('hidden', !isAuth);
+    document.getElementById('lobbyView').classList.toggle('hidden', !isLobby);
+    document.getElementById('gameView').classList.toggle('hidden', !isGame);
+
+    document.getElementById('btnBackLobby').classList.toggle('hidden', !isGame);
+    document.getElementById('tableSelect').classList.toggle('hidden', !isGame);
+    document.getElementById('gameStats').classList.toggle('hidden', !isGame);
+    document.getElementById('btnSubmitLevel').classList.toggle('hidden', !isGame);
+    document.getElementById('micBtn').classList.toggle('hidden', !isGame);
+    document.getElementById('btnHint').classList.toggle('hidden', !isGame);
+    document.getElementById('btnLogout').classList.toggle('hidden', isAuth);
+
+    if (isGame) {
+      const cfg = LEVEL_CONFIG[currentLevel];
+      document.getElementById('uiTitle').textContent = lang === 'en'
+        ? `L${currentLevel} (${cfg.range})`
+        : `நிலை ${currentLevel} (${cfg.range})`;
+    } else {
+      document.getElementById('uiTitle').textContent = lang === 'en'
+        ? 'Multiplication Rocket'
+        : 'பெருக்கல் ராக்கெட்';
+    }
+  }
+
+  // --- Auth Flow ---
+  function backToEmail() {
+    document.getElementById('stepOtp').classList.add('hidden');
+    document.getElementById('stepEmail').classList.remove('hidden');
+    clearMsg('authMsg');
+  }
+
+  function logoutSession() {
+    stopTimer();
+    clearAllRowTimers();
+    clearVoiceMemory(true);
+    autoMicDesired = false;
+    micEnabled = false;
+    if (ttsResumeTimer) { clearTimeout(ttsResumeTimer); ttsResumeTimer = null; }
+    if (recognition) { try { recognition.abort(); } catch (e) {} }
+    localStorage.removeItem(SESSION_KEY);
+    session = null;
+    serverProgress = {};
+    setView('auth');
+    backToEmail();
+  }
+
+  async function sendOtp() {
+    const name = document.getElementById('inpName').value.trim();
+    const email = document.getElementById('inpEmail').value.trim().toLowerCase();
+    if (!name || !email || !email.includes('@')) {
+      showMsg('authMsg', lang === 'en' ? 'Enter a valid Name and Gmail address.' : 'சரியான பெயர் மற்றும் Gmail முகவரியை உள்ளிடவும்.', 'err');
+      return;
+    }
+
+    const btn = document.getElementById('btnSendOtp');
+    btn.disabled = true;
+    showMsg('authMsg', lang === 'en' ? 'Sending OTP to Gmail...' : 'Gmail-க்கு OTP அனுப்பப்படுகிறது...', 'info');
+    try {
+      const data = await apiPost({ action: 'send_otp', name, email });
+      if (data.ok) {
+        showMsg('authMsg', data.message || 'OTP sent!', 'ok');
+        document.getElementById('stepEmail').classList.add('hidden');
+        document.getElementById('stepOtp').classList.remove('hidden');
+        document.getElementById('inpOtp').focus();
+      } else {
+        showMsg('authMsg', data.message || 'Failed to send OTP.', 'err');
+      }
+    } catch (e) {
+      showMsg('authMsg', 'Network error: ' + e.message, 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function verifyOtp() {
+    const email = document.getElementById('inpEmail').value.trim().toLowerCase();
+    const otp = document.getElementById('inpOtp').value.trim();
+    if (!otp || otp.length < 4) {
+      showMsg('authMsg', lang === 'en' ? 'Enter the 6-digit OTP.' : '6 இலக்க OTP-ஐ உள்ளிடவும்.', 'err');
+      return;
+    }
+
+    const btn = document.getElementById('btnVerifyOtp');
+    btn.disabled = true;
+    showMsg('authMsg', lang === 'en' ? 'Verifying OTP...' : 'OTP சரிபார்க்கப்படுகிறது...', 'info');
+    try {
+      const data = await apiPost({ action: 'verify_otp', email, otp });
+      if (data.ok) {
+        saveSession({
+          name: data.name,
+          email: data.email,
+          sessionToken: data.sessionToken,
+          expiresAt: data.expiresAt
+        });
+        serverProgress = data.progress || {};
+        autoMicDesired = true;
+        openLobbyView();
+        enableMicOnStart();
+      } else {
+        showMsg('authMsg', data.message || 'Invalid OTP.', 'err');
+      }
+    } catch (e) {
+      showMsg('authMsg', 'Network error: ' + e.message, 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // --- Lobby Flow ---
+  function openLobbyView() {
+    stopTimer();
+    clearAllRowTimers();
+    clearVoiceMemory(true);
+    setView('lobby');
+    if (session) {
+      document.getElementById('pName').textContent = session.name;
+      document.getElementById('pEmail').textContent = session.email;
+    }
+    renderLobby();
+    refreshStatus();
+  }
+
+  async function refreshStatus() {
+    if (!session) return;
+    showMsg('lobbyMsg', lang === 'en' ? 'Syncing progress...' : 'நிலை புதுப்பிக்கப்படுகிறது...', 'info');
+    try {
+      const data = await apiPost({
+        action: 'get_status',
+        email: session.email,
+        sessionToken: session.sessionToken
+      });
+      if (!data.ok) {
+        if (data.expired) {
+          logoutSession();
+          showMsg('authMsg', data.message || 'Session expired. Request a new OTP.', 'err');
+          return;
+        }
+        showMsg('lobbyMsg', data.message || 'Could not sync.', 'err');
+        return;
+      }
+      serverProgress = data.progress || {};
+      renderLobby();
+      clearMsg('lobbyMsg');
+    } catch (e) {
+      showMsg('lobbyMsg', 'Network error: ' + e.message, 'err');
+    }
+  }
+
+  function renderLobby() {
+    const grid = document.getElementById('levelsGrid');
+    grid.innerHTML = '';
+
+    [1, 2, 3, 4].forEach(lvl => {
+      const cfg = LEVEL_CONFIG[lvl];
+      const p = serverProgress[lvl] || { trialsCompleted: 0, submitted: false };
+      const isSubmitted = !!p.submitted;
+      const trialsDone = Number(p.trialsCompleted || 0);
+
+      let badgeCls = 'badge';
+      let badgeTxt = lang === 'en' ? 'Pending' : 'நிலுவை';
+      if (isSubmitted) {
+        badgeCls = 'badge done';
+        badgeTxt = lang === 'en' ? '✓ Submitted' : '✓ சமர்ப்பித்தது';
+      } else if (trialsDone > 0) {
+        badgeCls = 'badge progress';
+        badgeTxt = lang === 'en' ? `In Progress (${trialsDone}/3)` : `நடைபெறுகிறது (${trialsDone}/3)`;
+      }
+
+      const card = document.createElement('section');
+      card.className = 'lvl-card' + (isSubmitted ? ' submitted' : '');
+      card.innerHTML = `
+        <div class="lvl-head">
+          <div class="lvl-title">${lang === 'en' ? 'Level' : 'நிலை'} ${lvl}</div>
+          <div class="${badgeCls}">${badgeTxt}</div>
+        </div>
+        <div class="lvl-meta">
+          <div class="meta-box">
+            <div class="meta-lbl">${lang === 'en' ? 'Tables' : 'வாய்ப்பாடு'}</div>
+            <div class="meta-val">${cfg.range}</div>
+          </div>
+          <div class="meta-box">
+            <div class="meta-lbl">${lang === 'en' ? 'Trials' : 'முயற்சி'}</div>
+            <div class="meta-val">${trialsDone} / 3</div>
+          </div>
+          <div class="meta-box">
+            <div class="meta-lbl">${lang === 'en' ? 'Time' : 'நேரம்'}</div>
+            <div class="meta-val">${cfg.timeMin} ${lang === 'en' ? 'min' : 'நிமி'}</div>
+          </div>
+        </div>
+        <button class="btn-play" ${isSubmitted ? 'disabled' : ''} onclick="startLevel(${lvl})">
+          ${isSubmitted
+            ? (lang === 'en' ? 'Submitted (Locked)' : 'சமர்ப்பிக்கப்பட்டது')
+            : (trialsDone >= 3
+              ? (lang === 'en' ? `Open & Submit L${lvl}` : `திறந்து சமர்ப்பி L${lvl}`)
+              : (lang === 'en' ? `Play Level ${lvl} →` : `நிலை ${lvl} விளையாடு →`))}
+        </button>
+      `;
+      grid.appendChild(card);
+    });
+  }
+
+  // --- Level Gameplay ---
+  function startLevel(lvl) {
+    clearAllRowTimers();
+    clearVoiceMemory(true);
+    rowTransitioning = false;
+
+    currentLevel = lvl;
+    const cfg = LEVEL_CONFIG[lvl];
+    const p = serverProgress[lvl] || { trialsCompleted: 0, submitted: false, usedSec: 0 };
+
+    selectedTable = cfg.tables[0];
+    trialsCompletedInLevel = Number(p.trialsCompleted || 0);
+    levelSubmitted = !!p.submitted;
+    elapsedLevelSec = Number(p.usedSec || 0);
+    remainingSec = Math.max(0, cfg.limitSec - elapsedLevelSec);
+    timeExpired = (remainingSec === 0 && !levelSubmitted);
+    syncMessage = '';
+
+    setView('game');
+    initTableDropdown();
+    initColState();
+    activeCol = 0;
+    activeRowIdx = 0;
+    updateSubmitButtonUI();
+    updateTimerUI();
+    renderBoard();
+
+    if (!levelSubmitted && !timeExpired)
+
+
+
+
+
+
+      <script>
   const API_URL = 'https://script.google.com/macros/s/AKfycbwgYpri4_sW3oT5cnbsUL1PO273siFCjY7CpYfdM2oDAQNF4CarMkFlRT_TXlnkr7E/exec';
   const SESSION_KEY = 'mr_otp_session_v1';
 
@@ -1126,6 +1548,9 @@
       voiceInput.type = 'number';
       voiceInput.inputMode = 'numeric';
       voiceInput.className = 'inline-input voice-box';
+      if (isCurrentRow && micEnabled && !isTtsSpeaking && Date.now() >= ttsSpeakingUntil) {
+        voiceInput.classList.add('mic-ready');
+      }
       voiceInput.id = `vinp-${cIdx}-${r}`;
       voiceInput.placeholder = lang === 'en' ? 'Mic' : 'குரல்';
       voiceInput.value = state.voiceAnswers[r];
@@ -1195,9 +1620,16 @@
 
     grid.appendChild(card);
     updateObjectsPanel(cIdx, col.start + activeRowIdx);
+    syncMicReadyVisuals();
   }
 
-  function updateObjectsPanel(cIdx, multiplier) {
+
+
+
+
+
+
+    function updateObjectsPanel(cIdx, multiplier) {
     const panel = document.getElementById(`obj-${cIdx}`);
     if (!panel) return;
     if (!showDots) {
@@ -1254,6 +1686,29 @@
     panel.appendChild(wrap);
   }
 
+  function syncMicReadyVisuals() {
+    const locked = levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS;
+    const listeningNow =
+      currentView === 'game' &&
+      !locked &&
+      !rowTransitioning &&
+      micEnabled &&
+      !isTtsSpeaking &&
+      Date.now() >= ttsSpeakingUntil &&
+      !(window.speechSynthesis && window.speechSynthesis.speaking);
+
+    document.querySelectorAll('.inline-input.voice-box.mic-ready').forEach(el => {
+      el.classList.remove('mic-ready');
+    });
+
+    if (listeningNow) {
+      const activeVoice = document.getElementById(`vinp-${activeCol}-${activeRowIdx}`);
+      if (activeVoice && !activeVoice.disabled) {
+        activeVoice.classList.add('mic-ready');
+      }
+    }
+  }
+
   function highlightCurrentRow() {
     const state = colState[activeCol];
     if (!state) return;
@@ -1273,6 +1728,7 @@
         voiceInp.disabled = locked || rowDone || r !== activeRowIdx;
       }
     }
+    syncMicReadyVisuals();
   }
 
   function focusCurrentRow() {
@@ -1284,6 +1740,7 @@
       keyInp.focus();
     }
     updateObjectsPanel(activeCol, mult);
+    syncMicReadyVisuals();
     speakQuestion(mult, selectedTable);
   }
 
@@ -1332,7 +1789,10 @@
 
       // Lock both inputs on the completed row so the user advances cleanly
       if (keyInp) keyInp.disabled = true;
-      if (voiceInp) voiceInp.disabled = true;
+      if (voiceInp) {
+        voiceInp.disabled = true;
+        voiceInp.classList.remove('mic-ready');
+      }
       if (rowEl) {
         rowEl.classList.remove('wrong', 'current');
         rowEl.classList.add('correct');
@@ -1386,6 +1846,7 @@
           if (rowEl) rowEl.classList.remove('wrong');
           const freshKey = document.getElementById(`inp-${cIdx}-${r}`);
           if (freshKey && !freshKey.disabled) freshKey.focus();
+          syncMicReadyVisuals();
         }
       }, 350);
       clearTimers.set(key, t);
@@ -1542,6 +2003,7 @@
       if (micEnabled) {
         try { rec.start(); } catch (e) {}
       }
+      syncMicReadyVisuals();
     };
 
     rec.onerror = (e) => {
@@ -1567,6 +2029,7 @@
         recognition.start();
       } catch (e) {}
     }
+    syncMicReadyVisuals();
   }
 
   function toggleContinuousMic() {
@@ -1589,17 +2052,20 @@
     if (lbl) lbl.textContent = micEnabled ? (lang === 'en' ? 'Mic On' : 'கேட்கிறது') : (lang === 'en' ? 'Mic Off' : 'மைக் அணை');
     const chip = document.getElementById('activeVoiceChip');
     if (chip && chip.firstElementChild && lbl) chip.firstElementChild.textContent = `🎤 ${lbl.textContent}`;
+    syncMicReadyVisuals();
   }
 
   function pauseMicForTts() {
     isTtsSpeaking = true;
     ttsSpeakingUntil = Date.now() + 900;
+    syncMicReadyVisuals();
   }
 
   function resumeMicAfterTts() {
     isTtsSpeaking = false;
     ttsSpeakingUntil = Date.now() + 180;
     clearVoiceMemory(false);
+    setTimeout(syncMicReadyVisuals, 200);
   }
 
   function speakQuestion(multiplier, table) {
@@ -1679,3 +2145,6 @@
 </script>
 </body>
 </html>
+
+
+  
