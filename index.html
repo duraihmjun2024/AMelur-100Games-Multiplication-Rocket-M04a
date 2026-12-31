@@ -549,7 +549,7 @@
     <div class="toolbar-actions">
       <div class="mode-checks hidden" id="modeChecks">
         <label class="chk-pill" title="Enable/Disable Text-to-Speech">
-          <input type="checkbox" id="chkTts" checked onchange="onModeOptionChange('tts')" />
+          <input type="checkbox" id="chkTts" onchange="onModeOptionChange('tts')" />
           <span id="lblChkTts">TTS</span>
         </label>
         <label class="chk-pill" title="Enable/Disable Voice Input (STT)">
@@ -648,7 +648,7 @@
   // App State
   let lang = 'en';
   let showDots = true;
-  let optTts = true;
+  let optTts = false;
   let optStt = true;
   let optKey = false;
   let session = null;
@@ -718,26 +718,9 @@
     }
   }
 
-  function playTone(freq, type = 'sine', duration = 0.12) {
-    try {
-      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-      gain.gain.setValueAtTime(0.14, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start();
-      osc.stop(audioCtx.currentTime + duration);
-    } catch (e) {}
-  }
-
-  // Wrong answers only; right-answer sound removed
+  function playTone() {}
   function playSuccess() {}
-  function playError() { playTone(210, 'sawtooth', 0.22); }
+  function playError() {}
 
   function showMsg(elId, text, type = 'info') {
     const el = document.getElementById(elId);
@@ -1508,20 +1491,22 @@
       syncMicReadyVisuals();
 
       const advanceAfterAnswer = () => {
-        clearVoiceMemory(true);
-        if (optStt && micEnabled) {
-          // Restart recognizer cleanly so previous answer's buffered transcript cannot spill into the next box
-          stopRecognitionCompletely();
-        }
         if (r < ROWS_PER_COL - 1) {
           activeRowIdx = r + 1;
+          state.voiceAnswers[activeRowIdx] = '';
+          state.voiceStatus[activeRowIdx] = '';
+          state.answers[activeRowIdx] = '';
+          state.status[activeRowIdx] = '';
+          clearVoiceMemory(true);
+          if (optStt) stopRecognitionCompletely();
           rowTransitioning = false;
-          highlightCurrentRow();
+          renderBoard();
           focusCurrentRow();
-          if (optStt && micEnabled && currentView === 'game' && !levelSubmitted) {
-            setTimeout(() => { startContinuousMic(); }, 80);
+          if (optStt && currentView === 'game' && !levelSubmitted) {
+            setTimeout(() => { startContinuousMic(); }, 60);
           }
         } else {
+          clearVoiceMemory(true);
           rowTransitioning = false;
           finishColumnTrial();
         }
@@ -1529,40 +1514,18 @@
 
       setTimeout(advanceAfterAnswer, 150);
     } else {
-      // Mark wrong only for the box that received the wrong input
-      if (isVoice) state.voiceStatus[r] = 'wrong';
-      else state.status[r] = 'wrong';
-
-      state.hadErrorInTrial = true;
-      if (rowEl) {
-        rowEl.classList.remove('correct');
-        rowEl.classList.add('wrong');
+      // Only accept the right answer; clear wrong voice attempt immediately so mic stays ready
+      if (isVoice) {
+        state.voiceAnswers[r] = '';
+        state.voiceStatus[r] = '';
+        if (voiceInp) voiceInp.value = '';
+        clearVoiceMemory(true);
+      } else {
+        state.answers[r] = '';
+        state.status[r] = '';
+        if (keyInp) keyInp.value = '';
       }
-      playError();
-
-      clearRowTimer(key);
-      const t = setTimeout(() => {
-        clearTimers.delete(key);
-        if (state.status[r] === 'wrong' || state.voiceStatus[r] === 'wrong') {
-          if (isVoice) {
-            state.voiceAnswers[r] = '';
-            state.voiceStatus[r] = '';
-            const freshVoice = document.getElementById(`vinp-${cIdx}-${r}`);
-            if (freshVoice) freshVoice.value = '';
-          } else {
-            state.answers[r] = '';
-            state.status[r] = '';
-            const freshKey = document.getElementById(`inp-${cIdx}-${r}`);
-            if (freshKey) freshKey.value = '';
-          }
-          clearVoiceMemory(true);
-          if (rowEl) rowEl.classList.remove('wrong');
-          const freshKey = document.getElementById(`inp-${cIdx}-${r}`);
-          if (freshKey && !freshKey.disabled) freshKey.focus();
-          syncMicReadyVisuals();
-        }
-      }, 350);
-      clearTimers.set(key, t);
+      syncMicReadyVisuals();
     }
   }
 
@@ -1607,11 +1570,11 @@
         trialsCompletedInLevel = Number(res.trialsInLevel || trialsCompletedInLevel + 1);
         syncMessage = res.message || `Trial ${trialsCompletedInLevel}/3 saved.`;
         playSuccess();
-        speakTrialComplete(trialsCompletedInLevel);
+
       } else {
         syncMessage = res.message || 'Save failed.';
         playError();
-        speakTrialComplete(trialsCompletedInLevel + 1);
+
       }
     } catch (e) {
       syncMessage = 'Network error saving trial.';
@@ -1783,31 +1746,7 @@
     }
   }
 
-  function speakTrialComplete(trialNum) {
-    if (!optTts || !('speechSynthesis' in window)) return;
-    let finished = false;
-    const finishOnce = () => {
-      if (finished) return;
-      finished = true;
-      resumeMicAfterTts();
-    };
-    try {
-      pauseMicForTts();
-      window.speechSynthesis.cancel();
-      const text = lang === 'en'
-        ? `Well done! Level ${currentLevel}, Table ${selectedTable}, Trial ${trialNum} completed.`
-        : `மிக நன்று! நிலை ${currentLevel}, வாய்ப்பாடு ${selectedTable}, முயற்சி ${trialNum} முடிந்தது.`;
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
-      utter.onstart = pauseMicForTts;
-      utter.onend = finishOnce;
-      utter.onerror = finishOnce;
-      ttsWatchdogTimer = setTimeout(finishOnce, 4500);
-      window.speechSynthesis.speak(utter);
-    } catch (e) {
-      finishOnce();
-    }
-  }
+  function speakTrialComplete() {}
 
   function updateMicButtonUI() {
     const btn = document.getElementById('micBtn');
