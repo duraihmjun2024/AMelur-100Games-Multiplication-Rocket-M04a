@@ -14,10 +14,6 @@
       --success: #22c55e;
       --danger: #ef4444;
       --warn: #f59e0b;
-      --ready-bg: #ffedd5;
-      --ready-border: #fb923c;
-      --mic-ready-bg: #fef08a;
-      --mic-ready-border: #eab308;
       --text: #f8fafc;
       --muted: #94a3b8;
     }
@@ -215,7 +211,6 @@
       font-size: 0.88rem;
       font-weight: 600;
       display: none;
-      word-break: break-word;
     }
     .status-msg.ok { display: block; background: rgba(34, 197, 94, 0.15); border: 1px solid var(--success); color: #bbf7d0; }
     .status-msg.err { display: block; background: rgba(239, 68, 68, 0.15); border: 1px solid var(--danger); color: #fecaca; }
@@ -301,7 +296,7 @@
       cursor: not-allowed;
     }
 
-    /* Game Board */
+    /* Game Board (Single Active Column, 120% Scaled) */
     .columns-grid {
       display: grid;
       grid-template-columns: 1fr;
@@ -351,38 +346,17 @@
       min-height: 0;
     }
     .rows-list { display: flex; flex-direction: column; justify-content: flex-start; gap: 7px; min-height: 0; }
-
-    .box-header-row {
-      display: flex;
-      justify-content: flex-end;
-      gap: 6px;
-      padding-right: 12px;
-      font-size: 0.78rem;
-      font-weight: 800;
-      color: var(--muted);
-      text-transform: uppercase;
-    }
-    .box-header-lbl {
-      width: 89px;
-      text-align: center;
-    }
-
     .eq-row {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 10px;
+      justify-content: flex-start;
       background: var(--bg);
       border: 2px solid var(--panel-light);
       border-radius: 14px;
       padding: 7px 12px;
       flex: 0 0 auto;
     }
-    .eq-row.current {
-      border-color: var(--ready-border);
-      background: rgba(251, 146, 60, 0.14);
-      box-shadow: 0 0 10px rgba(251, 146, 60, 0.25);
-    }
+    .eq-row.current { border-color: var(--accent); background: rgba(56, 189, 248, 0.12); box-shadow: 0 0 10px var(--accent-glow); }
     .eq-row.correct { border-color: var(--success); background: rgba(34, 197, 94, 0.16); }
     .eq-row.wrong { border-color: var(--danger); background: rgba(239, 68, 68, 0.16); animation: shake 0.25s; }
 
@@ -399,24 +373,9 @@
       font-variant-numeric: tabular-nums;
       margin-right: 5px;
     }
-    .eq-inputs {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .input-slot {
-      position: relative;
+    .inline-input {
       width: 89px;
       height: 55px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .inline-input {
-      width: 100%;
-      height: 100%;
       border-radius: 10px;
       border: 2px solid var(--panel-light);
       background: #0b1120;
@@ -425,70 +384,14 @@
       font-weight: 900;
       text-align: center;
       outline: none;
-      caret-color: #0f172a;
       font-variant-numeric: tabular-nums;
       -moz-appearance: textfield;
       appearance: textfield;
     }
     .inline-input::-webkit-outer-spin-button,
     .inline-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-    .inline-input.voice-box {
-      border-color: var(--accent);
-    }
-    .inline-input.mode-disabled {
-      opacity: 0.35;
-      background: #060a14 !important;
-      border-color: rgba(148, 163, 184, 0.2) !important;
-      color: var(--muted) !important;
-      box-shadow: none !important;
-      cursor: not-allowed;
-    }
-    .eq-row.current .inline-input:not(:disabled):not(.voice-box) {
-      background: var(--ready-bg);
-      color: #0f172a;
-      border-color: var(--ready-border);
-      box-shadow: 0 0 0 3px rgba(251, 146, 60, 0.35);
-    }
-    .inline-input.voice-box.mic-ready:not(:disabled) {
-      background: var(--mic-ready-bg);
-      color: #0f172a;
-      border-color: var(--mic-ready-border);
-      box-shadow: 0 0 0 3px rgba(234, 179, 8, 0.45);
-    }
-    .inline-input:focus {
-      background: var(--ready-bg);
-      color: #0f172a;
-      border-color: var(--ready-border);
-      box-shadow: 0 0 0 3px rgba(251, 146, 60, 0.4);
-    }
-    .inline-input.voice-box.mic-ready:focus {
-      background: var(--mic-ready-bg);
-      color: #0f172a;
-      border-color: var(--mic-ready-border);
-      box-shadow: 0 0 0 3px rgba(234, 179, 8, 0.55);
-    }
-    .eq-row.correct .inline-input:not(.mode-disabled) {
-      color: var(--success);
-      border-color: var(--success);
-      background: #0b1120;
-    }
-
-    .blink-cursor {
-      position: absolute;
-      right: 12px;
-      top: 50%;
-      transform: translateY(-50%);
-      width: 3px;
-      height: 28px;
-      background: #0f172a;
-      border-radius: 2px;
-      pointer-events: none;
-      animation: blinkCaret 0.9s steps(1, end) infinite;
-    }
-    @keyframes blinkCaret {
-      0%, 49% { opacity: 1; }
-      50%, 100% { opacity: 0; }
-    }
+    .inline-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+    .eq-row.correct .inline-input { color: var(--success); border-color: var(--success); }
 
     .objects-panel {
       background: #0b1120;
@@ -547,10 +450,6 @@
     }
   </style>
 </head>
-
-
-
-
 <body>
 <div class="app">
   <!-- Unified Compact Topbar -->
@@ -580,7 +479,7 @@
   <main class="view-center" id="authView">
     <div class="auth-card">
       <h2 id="authHeading">Gmail OTP Login</h2>
-      <p class="auth-sub" id="authSub">4 Levels • 5 Tables per Level • 3 Trials per Level (T1 &amp; T2: Voice Only • T3: Key Only) • 1 Submit per Level.</p>
+      <p class="auth-sub" id="authSub">4 Levels • 5 Tables per Level • 3 Trials per Level • 1 Submit per Level (3m / 6m / 9m / 10m).</p>
 
       <div id="stepEmail">
         <div class="field">
@@ -629,8 +528,7 @@
 
 
 
-
- <script>
+<script>
   const API_URL = 'https://script.google.com/macros/s/AKfycbwgYpri4_sW3oT5cnbsUL1PO273siFCjY7CpYfdM2oDAQNF4CarMkFlRT_TXlnkr7E/exec';
   const SESSION_KEY = 'mr_otp_session_v1';
 
@@ -679,40 +577,18 @@
   let timerInterval = null;
   let timeExpired = false;
 
-  // Speech, Echo Guard & Audio
+  // Speech & Audio
   let recognition = null;
   let micEnabled = false;
-  let autoMicDesired = false;
-  let ttsMutedMic = false;
   let lastVoiceText = '';
   let syncMessage = '';
   let audioCtx = null;
-
-  let isTtsSpeaking = false;
-  let ttsSpeakingUntil = 0;
-  let ttsResumeTimer = null;
-  let ttsWatchdogTimer = null;
-  let lastTtsNormalized = '';
-  let lastTtsDigits = new Set();
 
   // Guards against duplicate/spillover voice writes & auto-clear races
   let rowTransitioning = false;
   let voiceLockedRowKey = '';
   let voiceAcceptUntil = 0;
   const clearTimers = new Map();
-
-  function getTrialInputMode() {
-    if (levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS) return 'none';
-    return trialsCompletedInLevel < 2 ? 'voice' : 'key';
-  }
-
-  function isVoiceAllowedInTrial() {
-    return getTrialInputMode() === 'voice';
-  }
-
-  function isKeyAllowedInTrial() {
-    return getTrialInputMode() === 'key';
-  }
 
   function rowKey(cIdx, r) {
     return `${currentLevel}:${selectedTable}:${trialsCompletedInLevel}:${cIdx}:${r}`;
@@ -728,36 +604,6 @@
   function clearAllRowTimers() {
     clearTimers.forEach(t => clearTimeout(t));
     clearTimers.clear();
-  }
-
-  function clearVoiceMemory(clearChip = true) {
-    lastVoiceText = '';
-    voiceLockedRowKey = '';
-    voiceAcceptUntil = 0;
-    if (clearChip) {
-      const chip = document.getElementById('activeVoiceChip');
-      if (chip && chip.lastElementChild) chip.lastElementChild.textContent = '';
-    }
-  }
-
-  function normalizeSpeechText(txt) {
-    return String(txt || '')
-      .toLowerCase()
-      .replace(/zero/g, '0')
-      .replace(/one/g, '1')
-      .replace(/two/g, '2')
-      .replace(/three/g, '3')
-      .replace(/four/g, '4')
-      .replace(/five/g, '5')
-      .replace(/six/g, '6')
-      .replace(/seven/g, '7')
-      .replace(/eight/g, '8')
-      .replace(/nine/g, '9')
-      .replace(/ten/g, '10')
-      .replace(/times|multiply|multiplied by|by|into|equal|equals/g, ' ')
-      .replace(/[^0-9a-z\u0B80-\u0BFF\s]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
   }
 
   function playTone(freq, type = 'sine', duration = 0.12) {
@@ -776,9 +622,11 @@
       osc.stop(audioCtx.currentTime + duration);
     } catch (e) {}
   }
-
-  // Wrong answers only; right-answer sound removed
-  function playSuccess() {}
+  function playSuccess() {
+    playTone(523.25, 'triangle', 0.1);
+    setTimeout(() => playTone(659.25, 'triangle', 0.1), 80);
+    setTimeout(() => playTone(783.99, 'triangle', 0.16), 160);
+  }
   function playError() { playTone(210, 'sawtooth', 0.22); }
 
   function showMsg(elId, text, type = 'info') {
@@ -800,15 +648,7 @@
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload)
     });
-    const rawText = await res.text();
-    try {
-      return JSON.parse(rawText);
-    } catch (e) {
-      return {
-        ok: false,
-        message: `HTTP ${res.status}: ${rawText.slice(0, 200) || 'Non-JSON response from Apps Script'}`
-      };
-    }
+    return await res.json();
   }
 
   function saveSession(s) {
@@ -878,13 +718,10 @@
   function logoutSession() {
     stopTimer();
     clearAllRowTimers();
-    clearVoiceMemory(true);
-    autoMicDesired = false;
-    micEnabled = false;
-    ttsMutedMic = false;
-    if (ttsResumeTimer) { clearTimeout(ttsResumeTimer); ttsResumeTimer = null; }
-    if (ttsWatchdogTimer) { clearTimeout(ttsWatchdogTimer); ttsWatchdogTimer = null; }
-    if (recognition) { try { recognition.abort(); } catch (e) {} }
+    if (micEnabled && recognition) {
+      micEnabled = false;
+      try { recognition.stop(); } catch (e) {}
+    }
     localStorage.removeItem(SESSION_KEY);
     session = null;
     serverProgress = {};
@@ -941,9 +778,7 @@
           expiresAt: data.expiresAt
         });
         serverProgress = data.progress || {};
-        autoMicDesired = true;
         openLobbyView();
-        enableMicOnStart();
       } else {
         showMsg('authMsg', data.message || 'Invalid OTP.', 'err');
       }
@@ -958,7 +793,6 @@
   function openLobbyView() {
     stopTimer();
     clearAllRowTimers();
-    clearVoiceMemory(true);
     setView('lobby');
     if (session) {
       document.getElementById('pName').textContent = session.name;
@@ -1050,8 +884,8 @@
   // --- Level Gameplay ---
   function startLevel(lvl) {
     clearAllRowTimers();
-    clearVoiceMemory(true);
     rowTransitioning = false;
+    voiceLockedRowKey = '';
 
     currentLevel = lvl;
     const cfg = LEVEL_CONFIG[lvl];
@@ -1076,18 +910,8 @@
 
     if (!levelSubmitted && !timeExpired) {
       startCountdown();
-      syncTrialMicState();
       focusCurrentRow();
     }
-  }
-
-  function syncTrialMicState() {
-    if (isVoiceAllowedInTrial()) {
-      if (autoMicDesired) enableMicOnStart();
-    } else {
-      stopRecognitionForTts();
-    }
-    updateMicButtonUI();
   }
 
   function updateTimerUI() {
@@ -1133,21 +957,18 @@
     colState = COLUMNS.map(() => ({
       done: false,
       answers: Array(ROWS_PER_COL).fill(''),
-      voiceAnswers: Array(ROWS_PER_COL).fill(''),
       status: Array(ROWS_PER_COL).fill(''),
-      voiceStatus: Array(ROWS_PER_COL).fill(''),
       hadErrorInTrial: false
     }));
   }
 
   function resetBoardForNextTrial() {
     clearAllRowTimers();
-    clearVoiceMemory(true);
     rowTransitioning = false;
+    voiceLockedRowKey = '';
     activeCol = 0;
     activeRowIdx = 0;
     initColState();
-    syncTrialMicState();
     renderBoard();
     focusCurrentRow();
   }
@@ -1167,25 +988,9 @@
     btn.classList.toggle('submit-ready', !levelSubmitted && trialsCompletedInLevel >= REQUIRED_TRIALS);
   }
 
-  function createInputSlot(inputEl, cursorId) {
-    const slot = document.createElement('div');
-    slot.className = 'input-slot';
-    const cursor = document.createElement('span');
-    cursor.className = 'blink-cursor hidden';
-    cursor.id = cursorId;
-    slot.appendChild(inputEl);
-    slot.appendChild(cursor);
-    return slot;
-  }
-
   function renderBoard() {
     const grid = document.getElementById('gameView');
     grid.innerHTML = '';
-
-    const mode = getTrialInputMode();
-    const modeLabel = mode === 'voice'
-      ? (lang === 'en' ? 'Voice Only' : 'குரல் மட்டும்')
-      : (mode === 'key' ? (lang === 'en' ? 'Key Only' : 'விசை மட்டும்') : '');
 
     const statusEl = document.getElementById('lblStatus');
     if (levelSubmitted) {
@@ -1194,16 +999,14 @@
       statusEl.textContent = lang === 'en' ? 'Ready to Submit (3/3)' : 'சமர்ப்பிக்க தயார் (3/3)';
     } else {
       statusEl.textContent = lang === 'en'
-        ? `Col ${activeCol + 1} • T ${trialsCompletedInLevel + 1}/${REQUIRED_TRIALS} (${modeLabel})`
-        : `பத்தி ${activeCol + 1} • மு ${trialsCompletedInLevel + 1}/${REQUIRED_TRIALS} (${modeLabel})`;
+        ? `Col ${activeCol + 1} • T ${trialsCompletedInLevel}/${REQUIRED_TRIALS}`
+        : `பத்தி ${activeCol + 1} • மு ${trialsCompletedInLevel}/${REQUIRED_TRIALS}`;
     }
 
     const cIdx = Math.min(activeCol, COLUMNS.length - 1);
     const col = COLUMNS[cIdx];
     const state = colState[cIdx];
     const locked = levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS;
-    const voiceAllowed = isVoiceAllowedInTrial();
-    const keyAllowed = isKeyAllowedInTrial();
 
     const card = document.createElement('section');
     card.className = 'col-card' + (levelSubmitted ? ' done' : '');
@@ -1216,7 +1019,7 @@
 
     const syncEl = document.createElement('div');
     syncEl.className = 'sync-note';
-    syncEl.textContent = syncMessage || (modeLabel ? `${lang === 'en' ? 'Mode' : 'முறை'}: ${modeLabel}` : '');
+    syncEl.textContent = syncMessage;
 
     const badge = document.createElement('div');
     badge.className = 'trial-badge';
@@ -1233,70 +1036,44 @@
     const rowsList = document.createElement('div');
     rowsList.className = 'rows-list';
 
-    const hdrRow = document.createElement('div');
-    hdrRow.className = 'box-header-row';
-    hdrRow.innerHTML = `<span class="box-header-lbl">${lang === 'en' ? '🎤 Voice' : '🎤 குரல்'}</span><span class="box-header-lbl">${lang === 'en' ? '⌨️ Key' : '⌨️ விசை'}</span>`;
-    rowsList.appendChild(hdrRow);
-
     for (let r = 0; r < ROWS_PER_COL; r++) {
       const multiplier = col.start + r;
-      const keyDone = state.status[r] === 'correct';
-      const voiceDone = state.voiceStatus[r] === 'correct';
-      const isRowCorrect = keyDone || voiceDone;
+      const isRowCorrect = state.status[r] === 'correct';
       const isCurrentRow = !locked && r === activeRowIdx && !isRowCorrect;
-
-      const rowStatus = (state.status[r] === 'wrong' || state.voiceStatus[r] === 'wrong')
-        ? 'wrong'
-        : (isRowCorrect ? 'correct' : '');
 
       const rowDiv = document.createElement('div');
       rowDiv.className = 'eq-row'
         + (isCurrentRow ? ' current' : '')
-        + (rowStatus ? ` ${rowStatus}` : '');
+        + (state.status[r] ? ` ${state.status[r]}` : '');
 
       const eqText = document.createElement('span');
       eqText.className = 'eq-text';
       eqText.textContent = `${multiplier} × ${selectedTable} =`;
 
-      const inputsWrap = document.createElement('div');
-      inputsWrap.className = 'eq-inputs';
-
-      const voiceInput = document.createElement('input');
-      voiceInput.type = 'number';
-      voiceInput.inputMode = 'numeric';
-      voiceInput.className = 'inline-input voice-box' + (!voiceAllowed ? ' mode-disabled' : '');
-      if (isCurrentRow && voiceAllowed && micEnabled && !ttsMutedMic && !isTtsSpeaking && Date.now() >= ttsSpeakingUntil) {
-        voiceInput.classList.add('mic-ready');
-      }
-      voiceInput.id = `vinp-${cIdx}-${r}`;
-      voiceInput.placeholder = lang === 'en' ? 'Mic' : 'குரல்';
-      voiceInput.value = state.voiceAnswers[r];
-      voiceInput.disabled = locked || !voiceAllowed || isRowCorrect || r !== activeRowIdx;
-      voiceInput.setAttribute('onpaste', 'return false;');
-      voiceInput.addEventListener('input', (e) => handleInputValue(cIdx, r, multiplier, e.target.value, false, 'voice'));
-      voiceInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') handleInputValue(cIdx, r, multiplier, e.target.value, true, 'voice');
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.inputMode = 'numeric';
+      input.className = 'inline-input';
+      input.id = `inp-${cIdx}-${r}`;
+      input.value = state.answers[r];
+      // Ensure only the active unanswered row is editable; solved rows stay locked with their answer
+      input.disabled = locked || isRowCorrect || r !== activeRowIdx;
+      input.setAttribute('onpaste', 'return false;');
+      input.addEventListener('focus', () => {
+        if (!locked && !rowTransitioning && !isRowCorrect && activeRowIdx !== r) {
+          activeRowIdx = r;
+          highlightCurrentRow();
+          updateObjectsPanel(cIdx, multiplier);
+          speakQuestion(multiplier, selectedTable);
+        }
       });
-
-      const keyInput = document.createElement('input');
-      keyInput.type = 'number';
-      keyInput.inputMode = 'numeric';
-      keyInput.className = 'inline-input' + (!keyAllowed ? ' mode-disabled' : '');
-      keyInput.id = `inp-${cIdx}-${r}`;
-      keyInput.placeholder = lang === 'en' ? 'Key' : 'விசை';
-      keyInput.value = state.answers[r];
-      keyInput.disabled = locked || !keyAllowed || isRowCorrect || r !== activeRowIdx;
-      keyInput.setAttribute('onpaste', 'return false;');
-      keyInput.addEventListener('input', (e) => handleInputValue(cIdx, r, multiplier, e.target.value, false, 'typed'));
-      keyInput.addEventListener('keydown', (e) => {
+      input.addEventListener('input', (e) => handleInputValue(cIdx, r, multiplier, e.target.value, false, 'typed'));
+      input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') handleInputValue(cIdx, r, multiplier, e.target.value, true, 'typed');
       });
 
-      inputsWrap.appendChild(createInputSlot(voiceInput, `vcur-${cIdx}-${r}`));
-      inputsWrap.appendChild(createInputSlot(keyInput, `kcur-${cIdx}-${r}`));
-
       rowDiv.appendChild(eqText);
-      rowDiv.appendChild(inputsWrap);
+      rowDiv.appendChild(input);
       rowsList.appendChild(rowDiv);
     }
 
@@ -1310,17 +1087,11 @@
     const chip = document.createElement('div');
     chip.className = 'voice-chip';
     chip.id = 'activeVoiceChip';
-    const chipStatus = !voiceAllowed
-      ? (lang === 'en' ? 'Key Only Trial' : 'விசை மட்டும் முயற்சி')
-      : (!micEnabled
-        ? (lang === 'en' ? 'Mic Off' : 'மைக் அணை')
-        : (ttsMutedMic || isTtsSpeaking ? (lang === 'en' ? 'Speaking...' : 'பேசுகிறது...') : (lang === 'en' ? 'Listening' : 'கேட்கிறது')));
-    chip.innerHTML = `<span>🎤 ${chipStatus}</span><span>${lastVoiceText}</span>`;
+    chip.innerHTML = `<span>🎤 ${micEnabled ? (lang === 'en' ? 'Listening' : 'கேட்கிறது') : (lang === 'en' ? 'Mic Off' : 'மைக் அணை')}</span><span>${lastVoiceText}</span>`;
     card.appendChild(chip);
 
     grid.appendChild(card);
     updateObjectsPanel(cIdx, col.start + activeRowIdx);
-    syncMicReadyVisuals();
   }
 
   function updateObjectsPanel(cIdx, multiplier) {
@@ -1380,171 +1151,85 @@
     panel.appendChild(wrap);
   }
 
-  function syncMicReadyVisuals() {
-    const locked = levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS;
-    const voiceAllowed = isVoiceAllowedInTrial();
-    const keyAllowed = isKeyAllowedInTrial();
-
-    const listeningNow =
-      currentView === 'game' &&
-      !locked &&
-      voiceAllowed &&
-      !rowTransitioning &&
-      micEnabled &&
-      !ttsMutedMic &&
-      !isTtsSpeaking &&
-      Date.now() >= ttsSpeakingUntil &&
-      !(window.speechSynthesis && window.speechSynthesis.speaking);
-
-    document.querySelectorAll('.inline-input.voice-box.mic-ready').forEach(el => {
-      el.classList.remove('mic-ready');
-    });
-    document.querySelectorAll('.blink-cursor').forEach(el => {
-      el.classList.add('hidden');
-    });
-
-    if (currentView === 'game' && !locked && !rowTransitioning) {
-      const activeVoice = document.getElementById(`vinp-${activeCol}-${activeRowIdx}`);
-      const activeKey = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
-      const voiceCursor = document.getElementById(`vcur-${activeCol}-${activeRowIdx}`);
-      const keyCursor = document.getElementById(`kcur-${activeCol}-${activeRowIdx}`);
-
-      if (listeningNow && activeVoice && !activeVoice.disabled) {
-        activeVoice.classList.add('mic-ready');
-        if (voiceCursor && !activeVoice.value) voiceCursor.classList.remove('hidden');
-      }
-      if (keyAllowed && activeKey && !activeKey.disabled && document.activeElement !== activeKey) {
-        if (keyCursor && !activeKey.value) keyCursor.classList.remove('hidden');
-      }
-    }
-
-    const chip = document.getElementById('activeVoiceChip');
-    if (chip && chip.firstElementChild) {
-      const statusTxt = !voiceAllowed
-        ? (lang === 'en' ? 'Key Only Trial' : 'விசை மட்டும் முயற்சி')
-        : (!micEnabled
-          ? (lang === 'en' ? 'Mic Off' : 'மைக் அணை')
-          : (listeningNow ? (lang === 'en' ? 'Listening' : 'கேட்கிறது') : (lang === 'en' ? 'Speaking...' : 'பேசுகிறது...')));
-      chip.firstElementChild.textContent = `🎤 ${statusTxt}`;
-    }
-  }
-
   function highlightCurrentRow() {
-    const state = colState[activeCol];
-    if (!state) return;
-    const locked = levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS;
-    const voiceAllowed = isVoiceAllowedInTrial();
-    const keyAllowed = isKeyAllowedInTrial();
-
     for (let r = 0; r < ROWS_PER_COL; r++) {
-      const keyInp = document.getElementById(`inp-${activeCol}-${r}`);
-      const voiceInp = document.getElementById(`vinp-${activeCol}-${r}`);
-      const rowDone = state.status[r] === 'correct' || state.voiceStatus[r] === 'correct';
-
-      if (keyInp) {
-        const rowEl = keyInp.closest('.eq-row');
-        if (rowEl) rowEl.classList.toggle('current', !locked && r === activeRowIdx && !rowDone);
-        keyInp.disabled = locked || !keyAllowed || rowDone || r !== activeRowIdx;
-      }
-      if (voiceInp) {
-        voiceInp.disabled = locked || !voiceAllowed || rowDone || r !== activeRowIdx;
+      const inp = document.getElementById(`inp-${activeCol}-${r}`);
+      if (inp && inp.parentElement) {
+        const isCorrect = colState[activeCol] && colState[activeCol].status[r] === 'correct';
+        inp.parentElement.classList.toggle('current', r === activeRowIdx && !isCorrect);
+        inp.disabled = levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS || isCorrect || r !== activeRowIdx;
       }
     }
-    syncMicReadyVisuals();
   }
 
   function focusCurrentRow() {
     if (levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS) return;
-    clearVoiceMemory(true);
     const mult = COLUMNS[activeCol].start + activeRowIdx;
-    if (isKeyAllowedInTrial()) {
-      const keyInp = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
-      if (keyInp && !keyInp.disabled) keyInp.focus();
+    const inp = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
+    if (inp && !inp.disabled) {
+      inp.focus();
+      updateObjectsPanel(activeCol, mult);
+      speakQuestion(mult, selectedTable);
     }
-    updateObjectsPanel(activeCol, mult);
-    syncMicReadyVisuals();
-    speakQuestion(mult, selectedTable);
   }
 
   function handleInputValue(cIdx, r, multiplier, rawVal, forceCheck = false, source = 'typed') {
     if (cIdx !== activeCol || r !== activeRowIdx || levelSubmitted || timeExpired || rowTransitioning) return;
-    const isVoice = source === 'voice';
-    if (isVoice && !isVoiceAllowedInTrial()) return;
-    if (!isVoice && !isKeyAllowedInTrial()) return;
-
     const state = colState[cIdx];
-    if (state.status[r] === 'correct' || state.voiceStatus[r] === 'correct') return;
+    if (state.status[r] === 'correct') return;
 
     const key = rowKey(cIdx, r);
     const trimmed = String(rawVal).trim();
     const correct = multiplier * selectedTable;
     const expectedStr = String(correct);
 
-    if (isVoice && (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil)) return;
-
-    if (isVoice) state.voiceAnswers[r] = trimmed;
-    else state.answers[r] = trimmed;
-
-    if (!forceCheck && trimmed.length < expectedStr.length) {
-      syncMicReadyVisuals();
-      return;
+    // For voice, ignore trailing/duplicate transcripts once this row has accepted a voice answer
+    if (source === 'voice') {
+      if (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil) return;
     }
 
-    const keyInp = document.getElementById(`inp-${cIdx}-${r}`);
-    const voiceInp = document.getElementById(`vinp-${cIdx}-${r}`);
-    const targetInp = isVoice ? voiceInp : keyInp;
-    const rowEl = targetInp ? targetInp.closest('.eq-row') : null;
+    state.answers[r] = trimmed;
+    if (!forceCheck && trimmed.length < expectedStr.length) return;
+
+    const inp = document.getElementById(`inp-${cIdx}-${r}`);
+    const rowEl = inp ? inp.parentElement : null;
 
     if (Number(trimmed) === correct) {
       clearRowTimer(key);
       rowTransitioning = true;
-
-      const ansStr = String(correct);
-
-      if (isVoice) {
-        state.voiceStatus[r] = 'correct';
-        state.voiceAnswers[r] = ansStr;
-        voiceLockedRowKey = key;
-        voiceAcceptUntil = Date.now() + 350;
-        if (voiceInp) voiceInp.value = ansStr;
-      } else {
-        state.status[r] = 'correct';
-        state.answers[r] = ansStr;
-        if (keyInp) keyInp.value = ansStr;
-      }
-
-      if (keyInp) keyInp.disabled = true;
-      if (voiceInp) {
-        voiceInp.disabled = true;
-        voiceInp.classList.remove('mic-ready');
+      state.status[r] = 'correct';
+      state.answers[r] = String(correct);
+      if (inp) {
+        inp.value = String(correct);
+        inp.disabled = true;
       }
       if (rowEl) {
         rowEl.classList.remove('wrong', 'current');
         rowEl.classList.add('correct');
       }
-      syncMicReadyVisuals();
-
+      if (source === 'voice') {
+        voiceLockedRowKey = key;
+        voiceAcceptUntil = Date.now() + 550;
+      }
       playSuccess();
 
       if (r < ROWS_PER_COL - 1) {
         setTimeout(() => {
           activeRowIdx = r + 1;
-          clearVoiceMemory(true);
+          voiceLockedRowKey = '';
           rowTransitioning = false;
           highlightCurrentRow();
           focusCurrentRow();
-        }, 120);
+        }, 160);
       } else {
         setTimeout(() => {
-          clearVoiceMemory(true);
+          voiceLockedRowKey = '';
           rowTransitioning = false;
           finishColumnTrial();
-        }, 140);
+        }, 180);
       }
     } else {
-      if (isVoice) state.voiceStatus[r] = 'wrong';
-      else state.status[r] = 'wrong';
-
+      state.status[r] = 'wrong';
       state.hadErrorInTrial = true;
       if (rowEl) {
         rowEl.classList.remove('correct');
@@ -1555,25 +1240,14 @@
       clearRowTimer(key);
       const t = setTimeout(() => {
         clearTimers.delete(key);
-        if (state.status[r] === 'wrong' || state.voiceStatus[r] === 'wrong') {
-          if (isVoice) {
-            state.voiceAnswers[r] = '';
-            state.voiceStatus[r] = '';
-            const freshVoice = document.getElementById(`vinp-${cIdx}-${r}`);
-            if (freshVoice) freshVoice.value = '';
-          } else {
-            state.answers[r] = '';
-            state.status[r] = '';
-            const freshKey = document.getElementById(`inp-${cIdx}-${r}`);
-            if (freshKey) freshKey.value = '';
+        if (state.status[r] === 'wrong') {
+          state.answers[r] = '';
+          state.status[r] = '';
+          const freshInp = document.getElementById(`inp-${cIdx}-${r}`);
+          if (freshInp) {
+            freshInp.value = '';
+            freshInp.parentElement.classList.remove('wrong');
           }
-          clearVoiceMemory(true);
-          if (rowEl) rowEl.classList.remove('wrong');
-          if (isKeyAllowedInTrial()) {
-            const freshKey = document.getElementById(`inp-${cIdx}-${r}`);
-            if (freshKey && !freshKey.disabled) freshKey.focus();
-          }
-          syncMicReadyVisuals();
         }
       }, 350);
       clearTimers.set(key, t);
@@ -1582,7 +1256,7 @@
 
   async function finishColumnTrial() {
     const state = colState[activeCol];
-    const allCorrect = state.status.every((s, idx) => s === 'correct' || state.voiceStatus[idx] === 'correct') && !state.hadErrorInTrial;
+    const allCorrect = state.status.every(s => s === 'correct') && !state.hadErrorInTrial;
     if (!allCorrect) {
       playError();
       resetBoardForNextTrial();
@@ -1593,9 +1267,9 @@
     if (activeCol < COLUMNS.length - 1) {
       activeCol++;
       activeRowIdx = 0;
-      clearVoiceMemory(true);
+      voiceLockedRowKey = '';
       playSuccess();
-      setTimeout(() => { renderBoard(); focusCurrentRow(); }, 180);
+      setTimeout(() => { renderBoard(); focusCurrentRow(); }, 250);
       return;
     }
 
@@ -1634,7 +1308,6 @@
       if (trialsCompletedInLevel < REQUIRED_TRIALS && !levelSubmitted) {
         resetBoardForNextTrial();
       } else {
-        syncTrialMicState();
         renderBoard();
       }
     }
@@ -1660,7 +1333,6 @@
         if (res.progress) serverProgress = res.progress;
         levelSubmitted = true;
         stopTimer();
-        stopRecognitionForTts();
         syncMessage = lang === 'en' ? `Level ${currentLevel} submitted (Locked)!` : `நிலை ${currentLevel} சமர்ப்பிக்கப்பட்டது!`;
         playSuccess();
       } else {
@@ -1675,191 +1347,81 @@
     }
   }
 
-  // --- Speech Recognition & Hard TTS Echo Guard ---
+  // --- Speech Recognition & TTS ---
   function initContinuousMic() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) {
-      const lbl = document.getElementById('micLabel');
-      if (lbl) lbl.textContent = 'No Mic';
-      return null;
-    }
+    if (!SR) { document.getElementById('micLabel').textContent = 'No Mic'; return null; }
     const rec = new SR();
     rec.continuous = true;
     rec.interimResults = true;
-    rec.maxAlternatives = 1;
     rec.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
-
     rec.onresult = (event) => {
-      if (
-        !isVoiceAllowedInTrial() ||
-        ttsMutedMic ||
-        isTtsSpeaking ||
-        Date.now() < ttsSpeakingUntil ||
-        (window.speechSynthesis && window.speechSynthesis.speaking)
-      ) {
-        return;
-      }
       if (currentView !== 'game' || levelSubmitted || timeExpired || rowTransitioning) return;
-
       const latest = event.results[event.results.length - 1];
       const transcript = latest[0].transcript.trim();
-      const normTranscript = normalizeSpeechText(transcript);
-
-      if (lastTtsNormalized && normTranscript && lastTtsNormalized.includes(normTranscript) && normTranscript.length >= 3) {
-        return;
-      }
-
-      const match = normTranscript.match(/\d+/);
-      if (!match) return;
-
-      const spokenNum = match[0];
-      if (Date.now() < ttsSpeakingUntil + 400 && lastTtsDigits.has(spokenNum) && !latest.isFinal) {
-        return;
-      }
-
       lastVoiceText = transcript;
       const chip = document.getElementById('activeVoiceChip');
-      if (chip && chip.lastElementChild) chip.lastElementChild.textContent = transcript;
+      if (chip) chip.lastElementChild.textContent = transcript;
+
+      const match = transcript.match(/\d+/);
+      if (!match) return;
 
       const r = activeRowIdx;
       const state = colState[activeCol];
-      if (!state || state.status[r] === 'correct' || state.voiceStatus[r] === 'correct') return;
+      if (!state || state.status[r] === 'correct') return;
 
       const key = rowKey(activeCol, r);
       if (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil) return;
 
+      const spokenNum = match[0];
       const mult = COLUMNS[activeCol].start + r;
       const correct = mult * selectedTable;
-      const expectedStr = String(correct);
 
-      const vinp = document.getElementById(`vinp-${activeCol}-${r}`);
-      if (vinp && !vinp.disabled) {
-        vinp.value = spokenNum;
-        const shouldCheck = latest.isFinal || Number(spokenNum) === correct || spokenNum.length >= expectedStr.length;
-        handleInputValue(activeCol, r, mult, spokenNum, shouldCheck, 'voice');
+      // Only apply voice if it matches the current row's answer (or is a final utterance)
+      if (Number(spokenNum) === correct || latest.isFinal) {
+        const inp = document.getElementById(`inp-${activeCol}-${r}`);
+        if (inp && !inp.disabled) {
+          inp.value = spokenNum;
+          handleInputValue(activeCol, r, mult, spokenNum, latest.isFinal || Number(spokenNum) === correct, 'voice');
+        }
       }
     };
-
-    rec.onend = () => {
-      if (micEnabled && isVoiceAllowedInTrial() && !ttsMutedMic && !isTtsSpeaking) {
-        try { rec.start(); } catch (e) {}
-      }
-      syncMicReadyVisuals();
-    };
-
-    rec.onerror = (e) => {
-      if (e.error === 'not-allowed') {
-        micEnabled = false;
-        autoMicDesired = false;
-        ttsMutedMic = false;
-        updateMicButtonUI();
-      }
-    };
+    rec.onend = () => { if (micEnabled) { try { rec.start(); } catch (e) {} } };
+    rec.onerror = (e) => { if (e.error === 'not-allowed') { micEnabled = false; updateMicButtonUI(); } };
     return rec;
-  }
-
-  function startRecognitionSafe() {
-    if (!recognition) recognition = initContinuousMic();
-    if (!recognition || !micEnabled || !isVoiceAllowedInTrial() || ttsMutedMic || isTtsSpeaking) return;
-    try {
-      recognition.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
-      recognition.start();
-    } catch (e) {}
-    syncMicReadyVisuals();
-  }
-
-  function stopRecognitionForTts() {
-    if (!recognition) return;
-    try { recognition.abort(); } catch (e) {
-      try { recognition.stop(); } catch (e2) {}
-    }
-  }
-
-  function enableMicOnStart() {
-    autoMicDesired = true;
-    if (!recognition) recognition = initContinuousMic();
-    if (!recognition) return;
-    clearVoiceMemory(true);
-    micEnabled = true;
-    updateMicButtonUI();
-    if (isVoiceAllowedInTrial() && !ttsMutedMic && !isTtsSpeaking && Date.now() >= ttsSpeakingUntil) {
-      startRecognitionSafe();
-    }
-    syncMicReadyVisuals();
   }
 
   function toggleContinuousMic() {
     if (!micEnabled) {
-      enableMicOnStart();
+      if (!recognition) recognition = initContinuousMic();
+      if (!recognition) return;
+      micEnabled = true;
+      try { recognition.lang = lang === 'en' ? 'en-IN' : 'ta-IN'; recognition.start(); } catch (e) {}
     } else {
       micEnabled = false;
-      autoMicDesired = false;
-      ttsMutedMic = false;
-      clearVoiceMemory(true);
-      if (ttsResumeTimer) { clearTimeout(ttsResumeTimer); ttsResumeTimer = null; }
-      if (ttsWatchdogTimer) { clearTimeout(ttsWatchdogTimer); ttsWatchdogTimer = null; }
       if (recognition) { try { recognition.stop(); } catch (e) {} }
-      updateMicButtonUI();
     }
+    updateMicButtonUI();
   }
 
   function updateMicButtonUI() {
     const btn = document.getElementById('micBtn');
     const lbl = document.getElementById('micLabel');
-    const voiceAllowed = isVoiceAllowedInTrial();
-    if (btn) {
-      btn.disabled = currentView === 'game' && !voiceAllowed;
-      btn.classList.toggle('listening', micEnabled && voiceAllowed);
-    }
-    if (lbl) lbl.textContent = micEnabled ? (lang === 'en' ? 'Mic On' : 'கேட்கிறது') : (lang === 'en' ? 'Mic Off' : 'மைக் அணை');
-    syncMicReadyVisuals();
-  }
-
-  function pauseMicForTts() {
-    isTtsSpeaking = true;
-    ttsMutedMic = micEnabled && isVoiceAllowedInTrial();
-    ttsSpeakingUntil = Date.now() + 1800;
-    if (ttsResumeTimer) { clearTimeout(ttsResumeTimer); ttsResumeTimer = null; }
-    stopRecognitionForTts();
-    syncMicReadyVisuals();
-  }
-
-  function resumeMicAfterTts() {
-    if (ttsWatchdogTimer) { clearTimeout(ttsWatchdogTimer); ttsWatchdogTimer = null; }
-    isTtsSpeaking = false;
-    ttsSpeakingUntil = Date.now() + 900;
-    clearVoiceMemory(true);
-    if (ttsResumeTimer) clearTimeout(ttsResumeTimer);
-    ttsResumeTimer = setTimeout(() => {
-      ttsMutedMic = false;
-      syncMicReadyVisuals();
-      if (micEnabled && isVoiceAllowedInTrial() && currentView === 'game' && !levelSubmitted && !timeExpired) {
-        startRecognitionSafe();
-      }
-    }, 650);
+    btn.classList.toggle('listening', micEnabled);
+    lbl.textContent = micEnabled ? (lang === 'en' ? 'Mic On' : 'கேட்கிறது') : (lang === 'en' ? 'Mic Off' : 'மைக் அணை');
+    const chip = document.getElementById('activeVoiceChip');
+    if (chip) chip.firstElementChild.textContent = `🎤 ${lbl.textContent}`;
   }
 
   function speakQuestion(multiplier, table) {
     if (!('speechSynthesis' in window)) return;
     try {
-      const text = lang === 'en' ? `${multiplier} times ${table}` : `${multiplier} ${table}`;
-      lastTtsNormalized = normalizeSpeechText(text);
-      lastTtsDigits = new Set([String(multiplier), String(table)]);
-
-      pauseMicForTts();
       window.speechSynthesis.cancel();
-
+      const text = lang === 'en' ? `${multiplier} times ${table}` : `${multiplier} ${table}`;
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
-      utter.onstart = pauseMicForTts;
-      utter.onend = resumeMicAfterTts;
-      utter.onerror = resumeMicAfterTts;
-
-      ttsWatchdogTimer = setTimeout(resumeMicAfterTts, 2600);
       window.speechSynthesis.speak(utter);
-    } catch (e) {
-      resumeMicAfterTts();
-    }
+    } catch (e) {}
   }
 
   function toggleVisuals() {
@@ -1912,14 +1474,11 @@
     const saved = loadSession();
     if (saved && saved.email && saved.sessionToken) {
       session = saved;
-      autoMicDesired = true;
       openLobbyView();
-      enableMicOnStart();
     } else {
       setView('auth');
     }
   };
 </script>
 </body>
-</html> 
-  
+</html>
