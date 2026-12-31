@@ -404,9 +404,19 @@
       align-items: center;
       gap: 6px;
     }
-    .inline-input {
+
+    .input-slot {
+      position: relative;
       width: 89px;
       height: 55px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .inline-input {
+      width: 100%;
+      height: 100%;
       border-radius: 10px;
       border: 2px solid var(--panel-light);
       background: #0b1120;
@@ -415,6 +425,7 @@
       font-weight: 900;
       text-align: center;
       outline: none;
+      caret-color: #0f172a;
       font-variant-numeric: tabular-nums;
       -moz-appearance: textfield;
       appearance: textfield;
@@ -424,23 +435,51 @@
     .inline-input.voice-box {
       border-color: var(--accent);
     }
-    .inline-input.voice-box.mic-ready:not(:disabled) {
-      background: var(--mic-ready-bg);
-      color: #0f172a;
-      border-color: var(--mic-ready-border);
-      box-shadow: 0 0 0 3px rgba(234, 179, 8, 0.4);
-    }
-    .inline-input:focus,
     .eq-row.current .inline-input:not(:disabled):not(.voice-box) {
       background: var(--ready-bg);
       color: #0f172a;
       border-color: var(--ready-border);
       box-shadow: 0 0 0 3px rgba(251, 146, 60, 0.35);
     }
+    .inline-input.voice-box.mic-ready:not(:disabled) {
+      background: var(--mic-ready-bg);
+      color: #0f172a;
+      border-color: var(--mic-ready-border);
+      box-shadow: 0 0 0 3px rgba(234, 179, 8, 0.45);
+    }
+    .inline-input:focus {
+      background: var(--ready-bg);
+      color: #0f172a;
+      border-color: var(--ready-border);
+      box-shadow: 0 0 0 3px rgba(251, 146, 60, 0.4);
+    }
+    .inline-input.voice-box.mic-ready:focus {
+      background: var(--mic-ready-bg);
+      color: #0f172a;
+      border-color: var(--mic-ready-border);
+      box-shadow: 0 0 0 3px rgba(234, 179, 8, 0.55);
+    }
     .eq-row.correct .inline-input {
       color: var(--success);
       border-color: var(--success);
       background: #0b1120;
+    }
+
+    .blink-cursor {
+      position: absolute;
+      right: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 3px;
+      height: 28px;
+      background: #0f172a;
+      border-radius: 2px;
+      pointer-events: none;
+      animation: blinkCaret 0.9s steps(1, end) infinite;
+    }
+    @keyframes blinkCaret {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
     }
 
     .objects-panel {
@@ -577,8 +616,6 @@
   <!-- VIEW 3: ACTIVE GAME BOARD -->
   <main class="columns-grid hidden" id="gameView"></main>
 </div>
-
-
 
 
 
@@ -1098,6 +1135,17 @@
     btn.classList.toggle('submit-ready', !levelSubmitted && trialsCompletedInLevel >= REQUIRED_TRIALS);
   }
 
+  function createInputSlot(inputEl, cursorId) {
+    const slot = document.createElement('div');
+    slot.className = 'input-slot';
+    const cursor = document.createElement('span');
+    cursor.className = 'blink-cursor hidden';
+    cursor.id = cursorId;
+    slot.appendChild(inputEl);
+    slot.appendChild(cursor);
+    return slot;
+  }
+
   function renderBoard() {
     const grid = document.getElementById('gameView');
     grid.innerHTML = '';
@@ -1194,6 +1242,8 @@
             highlightCurrentRow();
             updateObjectsPanel(cIdx, multiplier);
             speakQuestion(multiplier, selectedTable);
+          } else {
+            syncMicReadyVisuals();
           }
         }
       });
@@ -1219,6 +1269,8 @@
             highlightCurrentRow();
             updateObjectsPanel(cIdx, multiplier);
             speakQuestion(multiplier, selectedTable);
+          } else {
+            syncMicReadyVisuals();
           }
         }
       });
@@ -1227,8 +1279,8 @@
         if (e.key === 'Enter') handleInputValue(cIdx, r, multiplier, e.target.value, true, 'typed');
       });
 
-      inputsWrap.appendChild(voiceInput);
-      inputsWrap.appendChild(keyInput);
+      inputsWrap.appendChild(createInputSlot(voiceInput, `vcur-${cIdx}-${r}`));
+      inputsWrap.appendChild(createInputSlot(keyInput, `kcur-${cIdx}-${r}`));
 
       rowDiv.appendChild(eqText);
       rowDiv.appendChild(inputsWrap);
@@ -1328,11 +1380,22 @@
     document.querySelectorAll('.inline-input.voice-box.mic-ready').forEach(el => {
       el.classList.remove('mic-ready');
     });
+    document.querySelectorAll('.blink-cursor').forEach(el => {
+      el.classList.add('hidden');
+    });
 
-    if (listeningNow) {
+    if (currentView === 'game' && !locked && !rowTransitioning) {
       const activeVoice = document.getElementById(`vinp-${activeCol}-${activeRowIdx}`);
-      if (activeVoice && !activeVoice.disabled) {
+      const activeKey = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
+      const voiceCursor = document.getElementById(`vcur-${activeCol}-${activeRowIdx}`);
+      const keyCursor = document.getElementById(`kcur-${activeCol}-${activeRowIdx}`);
+
+      if (listeningNow && activeVoice && !activeVoice.disabled) {
         activeVoice.classList.add('mic-ready');
+        if (voiceCursor && !activeVoice.value) voiceCursor.classList.remove('hidden');
+      }
+      if (activeKey && !activeKey.disabled && document.activeElement !== activeKey) {
+        if (keyCursor && !activeKey.value) keyCursor.classList.remove('hidden');
       }
     }
 
@@ -1396,7 +1459,10 @@
     if (isVoice) state.voiceAnswers[r] = trimmed;
     else state.answers[r] = trimmed;
 
-    if (!forceCheck && trimmed.length < expectedStr.length) return;
+    if (!forceCheck && trimmed.length < expectedStr.length) {
+      syncMicReadyVisuals();
+      return;
+    }
 
     const keyInp = document.getElementById(`inp-${cIdx}-${r}`);
     const voiceInp = document.getElementById(`vinp-${cIdx}-${r}`);
@@ -1430,6 +1496,7 @@
         rowEl.classList.remove('wrong', 'current');
         rowEl.classList.add('correct');
       }
+      syncMicReadyVisuals();
 
       playSuccess();
 
@@ -1607,7 +1674,6 @@
       const transcript = latest[0].transcript.trim();
       const normTranscript = normalizeSpeechText(transcript);
 
-      // Ignore TTS echo phrases right after speech finishes
       if (lastTtsNormalized && normTranscript && lastTtsNormalized.includes(normTranscript) && normTranscript.length >= 3) {
         return;
       }
@@ -1616,7 +1682,6 @@
       if (!match) return;
 
       const spokenNum = match[0];
-      // Ignore single-token echo of the spoken question operands during cooldown
       if (Date.now() < ttsSpeakingUntil + 400 && lastTtsDigits.has(spokenNum) && !latest.isFinal) {
         return;
       }
@@ -1755,7 +1820,6 @@
       utter.onend = resumeMicAfterTts;
       utter.onerror = resumeMicAfterTts;
 
-      // Safety watchdog in case a smartboard/Android TTS engine drops onend
       ttsWatchdogTimer = setTimeout(resumeMicAfterTts, 2600);
       window.speechSynthesis.speak(utter);
     } catch (e) {
@@ -1823,5 +1887,6 @@
 </script>
 </body>
 </html>
+
 
   
