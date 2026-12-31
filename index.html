@@ -900,9 +900,8 @@
           expiresAt: data.expiresAt
         });
         serverProgress = data.progress || {};
-        autoMicDesired = true;
+        autoMicDesired = false;
         openLobbyView();
-        enableMicOnStart();
       } else {
         showMsg('authMsg', data.message || 'Invalid OTP.', 'err');
       }
@@ -1035,7 +1034,6 @@
 
     if (!levelSubmitted && !timeExpired) {
       startCountdown();
-      if (autoMicDesired) enableMicOnStart();
       focusCurrentRow();
     }
   }
@@ -1246,6 +1244,16 @@
       voiceInput.value = state.voiceAnswers[r];
       voiceInput.disabled = locked || voiceDone || r !== activeRowIdx;
       voiceInput.setAttribute('onpaste', 'return false;');
+      voiceInput.addEventListener('click', () => {
+        if (!locked && !rowTransitioning && !voiceDone && optStt) {
+          if (activeRowIdx !== r) {
+            activeRowIdx = r;
+            highlightCurrentRow();
+            updateObjectsPanel(cIdx, multiplier);
+          }
+          startTapMicForRow(cIdx, r);
+        }
+      });
       voiceInput.addEventListener('focus', () => {
         if (!locked && !rowTransitioning && !voiceDone) {
           clearVoiceMemory(true);
@@ -1663,19 +1671,56 @@
     }
   }
 
-  // --- Speech Recognition & Hard TTS Echo Guard ---
-  function initContinuousMic() {
+  // --- Speech Recognition (Tap / Click Only, Fresh Session Per Tap) ---
+  function stopRecognitionCompletely() {
+    if (recognition) {
+      try { recognition.onresult = null; recognition.onend = null; recognition.onerror = null; } catch (e) {}
+      try { recognition.abort(); } catch (e) {
+        try { recognition.stop(); } catch (e2) {}
+      }
+      recognition = null;
+    }
+  }
+
+  function startTapMicForRow(cIdx = activeCol, r = activeRowIdx) {
+    if (!optStt || currentView !== 'game' || levelSubmitted || timeExpired || rowTransitioning) return;
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
       const lbl = document.getElementById('micLabel');
       if (lbl) lbl.textContent = 'No Mic';
-      return null;
+      return;
     }
+    const state = colState[cIdx];
+    if (!state || state.voiceStatus[r] === 'correct') return;
+
+    // 1. Always tear down any previous recognition session to wipe stale buffered words (fixes 45 -> 5 spillover)
+    stopRecognitionCompletely();
+
+    // 2. Clear previous voice memory & current voice input box value
+    clearVoiceMemory(true);
+    state.voiceAnswers[r] = '';
+    state.voiceStatus[r] = '';
+    const vinp = document.getElementById(`vinp-${cIdx}-${r}`);
+    if (vinp && !vinp.disabled) vinp.value = '';
+
+    // 3. Cancel any active TTS so mic hears only the user
+    if (window.speechSynthesis && window.speechSynthesis.speaking) {
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+    }
+    isTtsSpeaking = false;
+    ttsMutedMic = false;
+    ttsSpeakingUntil = 0;
+
+    // 4. Create a brand-new single-utterance recognizer
     const rec = new SR();
-    rec.continuous = true;
+    rec.continuous = false;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
     rec.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
+    recognition = rec;
+
+    micEnabled = true;
+    updateMicButtonUI();
 
     rec.onresult = (event) => {
       if (
@@ -1687,6 +1732,7 @@
         return;
       }
       if (currentView !== 'game' || levelSubmitted || timeExpired || rowTransitioning) return;
+      if (cIdx !== activeCol || r !== activeRowIdx) return;
 
       const latest = event.results[event.results.length - 1];
       const transcript = latest[0].transcript.trim();
@@ -1697,9 +1743,8 @@
       const match = transcript.match(/\d+/);
       if (!match) return;
 
-      const r = activeRowIdx;
-      const state = colState[activeCol];
-      if (!state || state.voiceStatus[r] === 'correct') return;
+      const curState = colState[activeCol];
+      if (!curState || curState.voiceStatus[r] === 'correct') return;
 
       const key = rowKey(activeCol, r);
       if (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil) return;
@@ -1709,64 +1754,53 @@
       const correct = mult * selectedTable;
       const expectedStr = String(correct);
 
-      const vinp = document.getElementById(`vinp-${activeCol}-${r}`);
-      if (vinp && !vinp.disabled) {
-        vinp.value = spokenNum;
+      const activeVinp = document.getElementById(`vinp-${activeCol}-${r}`);
+      if (activeVinp && !activeVinp.disabled) {
+        activeVinp.value = spokenNum;
         const shouldCheck = latest.isFinal || Number(spokenNum) === correct || spokenNum.length >= expectedStr.length;
         handleInputValue(activeCol, r, mult, spokenNum, shouldCheck, 'voice');
+        if (latest.isFinal) {
+          micEnabled = false;
+          updateMicButtonUI();
+          stopRecognitionCompletely();
+        }
       }
     };
 
     rec.onend = () => {
-      if (micEnabled && !ttsMutedMic && !isTtsSpeaking) {
-        try { rec.start(); } catch (e) {}
-      }
-      syncMicReadyVisuals();
+      micEnabled = false;
+      recognition = null;
+      updateMicButtonUI();
     };
 
-    rec.onerror = (e) => {
-      if (e.error === 'not-allowed') {
-        micEnabled = false;
-        autoMicDesired = false;
-        ttsMutedMic = false;
-        updateMicButtonUI();
-      }
+    rec.onerror = () => {
+      micEnabled = false;
+      recognition = null;
+      updateMicButtonUI();
     };
-    return rec;
-  }
 
-  function startRecognitionSafe() {
-    if (!recognition) recognition = initContinuousMic();
-    if (!recognition || !micEnabled || ttsMutedMic || isTtsSpeaking) return;
     try {
-      recognition.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
-      recognition.start();
-    } catch (e) {}
-    syncMicReadyVisuals();
+      rec.start();
+    } catch (e) {
+      micEnabled = false;
+      recognition = null;
+      updateMicButtonUI();
+    }
   }
 
   function stopRecognitionForTts() {
-    if (!recognition) return;
-    try { recognition.abort(); } catch (e) {
-      try { recognition.stop(); } catch (e2) {}
-    }
+    micEnabled = false;
+    stopRecognitionCompletely();
+    updateMicButtonUI();
   }
 
   function enableMicOnStart() {
-    autoMicDesired = true;
-    if (!recognition) recognition = initContinuousMic();
-    if (!recognition) return;
-    clearVoiceMemory(true);
-    micEnabled = true;
-    updateMicButtonUI();
-    if (!ttsMutedMic && !isTtsSpeaking && Date.now() >= ttsSpeakingUntil) {
-      startRecognitionSafe();
-    }
+    startTapMicForRow(activeCol, activeRowIdx);
   }
 
   function toggleContinuousMic() {
     if (!micEnabled) {
-      enableMicOnStart();
+      startTapMicForRow(activeCol, activeRowIdx);
     } else {
       micEnabled = false;
       autoMicDesired = false;
@@ -1774,7 +1808,7 @@
       clearVoiceMemory(true);
       if (ttsResumeTimer) { clearTimeout(ttsResumeTimer); ttsResumeTimer = null; }
       if (ttsWatchdogTimer) { clearTimeout(ttsWatchdogTimer); ttsWatchdogTimer = null; }
-      if (recognition) { try { recognition.stop(); } catch (e) {} }
+      stopRecognitionCompletely();
       updateMicButtonUI();
     }
   }
@@ -1807,12 +1841,9 @@
     if (ttsResumeTimer) clearTimeout(ttsResumeTimer);
     ttsResumeTimer = setTimeout(() => {
       ttsMutedMic = false;
-      if (micEnabled && currentView === 'game' && !levelSubmitted && !timeExpired) {
-        startRecognitionSafe();
-      }
       if (typeof onDone === 'function') onDone();
       else syncMicReadyVisuals();
-    }, 300);
+    }, 200);
   }
 
   function speakQuestionWithAnswer(multiplier, table, answer, onDone) {
@@ -1898,9 +1929,8 @@
     const saved = loadSession();
     if (saved && saved.email && saved.sessionToken) {
       session = saved;
-      autoMicDesired = true;
+      autoMicDesired = false;
       openLobbyView();
-      enableMicOnStart();
     } else {
       setView('auth');
     }
