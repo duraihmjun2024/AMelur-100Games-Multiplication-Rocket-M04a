@@ -557,7 +557,7 @@
           <span id="lblChkStt">STT</span>
         </label>
         <label class="chk-pill" title="Enable/Disable Keyboard Input">
-          <input type="checkbox" id="chkKey" checked onchange="onModeOptionChange('key')" />
+          <input type="checkbox" id="chkKey" onchange="onModeOptionChange('key')" />
           <span id="lblChkKey">Keyboard</span>
         </label>
       </div>
@@ -650,7 +650,7 @@
   let showDots = true;
   let optTts = true;
   let optStt = true;
-  let optKey = true;
+  let optKey = false;
   let session = null;
   let serverProgress = {};
   let currentView = 'auth'; // 'auth' | 'lobby' | 'game'
@@ -1508,20 +1508,26 @@
       syncMicReadyVisuals();
 
       const advanceAfterAnswer = () => {
+        clearVoiceMemory(true);
+        if (optStt && micEnabled) {
+          // Restart recognizer cleanly so previous answer's buffered transcript cannot spill into the next box
+          stopRecognitionCompletely();
+        }
         if (r < ROWS_PER_COL - 1) {
           activeRowIdx = r + 1;
-          clearVoiceMemory(true);
           rowTransitioning = false;
           highlightCurrentRow();
           focusCurrentRow();
+          if (optStt && micEnabled && currentView === 'game' && !levelSubmitted) {
+            setTimeout(() => { startContinuousMic(); }, 80);
+          }
         } else {
-          clearVoiceMemory(true);
           rowTransitioning = false;
           finishColumnTrial();
         }
       };
 
-      setTimeout(advanceAfterAnswer, 120);
+      setTimeout(advanceAfterAnswer, 150);
     } else {
       // Mark wrong only for the box that received the wrong input
       if (isVoice) state.voiceStatus[r] = 'wrong';
@@ -1605,6 +1611,7 @@
       } else {
         syncMessage = res.message || 'Save failed.';
         playError();
+        speakTrialComplete(trialsCompletedInLevel + 1);
       }
     } catch (e) {
       syncMessage = 'Network error saving trial.';
