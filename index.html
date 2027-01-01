@@ -701,7 +701,7 @@
 
 
 <script>
-  const API_URL = 'https://script.google.com/macros/s/AKfycbwjbYC4BGT80XSHeAjLQCcoiF16NbPYfkZ97ayZ5zS8egDSQcL4bOKJBe3kMufgbjQo/exec';
+  const API_URL = 'https://script.google.com/macros/s/AKfycbwgYpri4_sW3oT5cnbsUL1PO273siFCjY7CpYfdM2oDAQNF4CarMkFlRT_TXlnkr7E/exec';
   const SESSION_KEY = 'mr_otp_session_v23';
   const OTP_LOGIN_WINDOW_MS = 30 * 60 * 1000;
   const LEVEL_PLAY_LIMIT_SEC = 30 * 60;
@@ -1341,14 +1341,14 @@
         voiceInput.setAttribute('readonly', 'readonly');
         voiceInput.setAttribute('autocomplete', 'off');
         voiceInput.className = 'inline-input voice-box' + (voiceDone ? ' box-done' : '');
-        const readyForVoice = isCurrentRow && (!optKey || keyDone) && !voiceDone;
-        if (readyForVoice && micEnabled && !ttsMutedMic && !isTtsSpeaking && Date.now() >= ttsSpeakingUntil) {
+        const readyForVoice = isCurrentRow && !voiceDone;
+        if (readyForVoice && micEnabled && !ttsMutedMic && !isTtsSpeaking) {
           voiceInput.classList.add('mic-ready');
         }
         voiceInput.id = `vinp-${cIdx}-${r}`;
         voiceInput.placeholder = lang === 'en' ? 'Mic' : 'குரல்';
         voiceInput.value = state.voiceAnswers[r];
-        voiceInput.disabled = locked || voiceDone || r !== activeRowIdx || (optKey && !keyDone);
+        voiceInput.disabled = locked || voiceDone || r !== activeRowIdx;
         voiceInput.setAttribute('onpaste', 'return false;');
         const rowFallback = !!(state.kbFallbackRow && state.kbFallbackRow[r]);
         if (rowFallback) {
@@ -1477,7 +1477,6 @@
       micEnabled &&
       !ttsMutedMic &&
       !isTtsSpeaking &&
-      Date.now() >= ttsSpeakingUntil &&
       !(window.speechSynthesis && window.speechSynthesis.speaking);
 
     document.querySelectorAll('.inline-input.voice-box.mic-ready').forEach(el => {
@@ -1485,10 +1484,8 @@
     });
 
     if (listeningNow) {
-      const curState = colState[activeCol];
-      const kbReadyOrDone = !optKey || (curState && curState.status[activeRowIdx] === 'correct');
       const activeVoice = document.getElementById(`vinp-${activeCol}-${activeRowIdx}`);
-      if (activeVoice && !activeVoice.disabled && kbReadyOrDone) {
+      if (activeVoice && !activeVoice.disabled) {
         activeVoice.classList.add('mic-ready');
       }
     }
@@ -1522,7 +1519,7 @@
       }
       if (voiceInp) {
         voiceInp.classList.toggle('box-done', voiceDone);
-        voiceInp.disabled = locked || voiceDone || r !== activeRowIdx || (optKey && !keyDone);
+        voiceInp.disabled = locked || voiceDone || r !== activeRowIdx;
       }
     }
     syncMicReadyVisuals();
@@ -1567,7 +1564,6 @@
     const isVoice = source === 'voice' || isFallbackVoiceBox;
 
     if (source === 'voice' && state.voiceStatus[r] === 'correct') return;
-    if (source === 'voice' && optKey && state.status[r] !== 'correct') return;
     if (source === 'typed' && state.status[r] === 'correct') return;
     if (isFallbackVoiceBox && state.voiceStatus[r] === 'correct') return;
 
@@ -1576,7 +1572,7 @@
     const correct = multiplier * selectedTable;
     const expectedStr = String(correct);
 
-    if (source === 'voice' && (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil)) return;
+    if (source === 'voice' && voiceLockedRowKey === key) return;
 
     if (isFallbackVoiceBox || source === 'voice') state.voiceAnswers[r] = trimmed;
     else state.answers[r] = trimmed;
@@ -1626,9 +1622,7 @@
       if (!bothDone) {
         if (rowEl) rowEl.classList.remove('wrong');
         if (!isVoice && optStt && voiceInp && state.voiceStatus[r] !== 'correct') {
-          clearVoiceMemory(true);
           voiceInp.disabled = false;
-          voiceInp.focus({ preventScroll: true });
           if (!micEnabled) startContinuousMic();
         }
         syncMicReadyVisuals();
@@ -1667,7 +1661,7 @@
       if (optTts) {
         speakQuestionWithAnswer(multiplier, selectedTable, correct, advanceAfterAnswer);
       } else {
-        setTimeout(advanceAfterAnswer, 0);
+        advanceAfterAnswer();
       }
     } else {
       if (isVoice) {
@@ -1726,7 +1720,8 @@
         ? `Col ${activeCol + 1} Trial ${colTrialsCompleted}/${REQUIRED_TRIALS} done! Repeat.`
         : `பத்தி ${activeCol + 1} முயற்சி ${colTrialsCompleted}/${REQUIRED_TRIALS} முடிந்தது! மீண்டும்.`;
       playSuccess();
-      setTimeout(() => { renderBoard(); focusCurrentRow(); }, 180);
+      renderBoard();
+      focusCurrentRow();
       return;
     }
 
@@ -1740,7 +1735,8 @@
         ? `Column ${activeCol + 1} unlocked!`
         : `பத்தி ${activeCol + 1} தொடங்குகிறது!`;
       playSuccess();
-      setTimeout(() => { renderBoard(); focusCurrentRow(); }, 180);
+      renderBoard();
+      focusCurrentRow();
       return;
     }
 
@@ -1983,7 +1979,7 @@
 
     rec.onstart = () => { micRunning = true; syncMicReadyVisuals(); };
     rec.onresult = (event) => {
-      if (ttsMutedMic || isTtsSpeaking || Date.now() < ttsSpeakingUntil || (window.speechSynthesis && window.speechSynthesis.speaking)) return;
+      if (ttsMutedMic || isTtsSpeaking || (window.speechSynthesis && window.speechSynthesis.speaking)) return;
       if (currentView !== 'game' || levelSubmitted || timeExpired || rowTransitioning) return;
 
       const latest = event.results[event.results.length - 1];
@@ -2007,10 +2003,9 @@
       const r = activeRowIdx;
       const curState = colState[activeCol];
       if (!curState || curState.voiceStatus[r] === 'correct') return;
-      if (optKey && curState.status[r] !== 'correct') return;
 
       const key = rowKey(activeCol, r);
-      if (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil) return;
+      if (voiceLockedRowKey === key) return;
 
       const mult = COLUMNS[activeCol].start + r;
       const correct = mult * selectedTable;
@@ -2032,7 +2027,7 @@
           if (optStt && micEnabled && !ttsMutedMic && !isTtsSpeaking && currentView === 'game' && !levelSubmitted && !timeExpired) {
             try { rec.start(); } catch (e) {}
           }
-        }, 120);
+        }, 40);
       }
       syncMicReadyVisuals();
     };
@@ -2100,7 +2095,7 @@
   function pauseMicForTts() {
     isTtsSpeaking = true;
     ttsMutedMic = micEnabled;
-    ttsSpeakingUntil = Date.now() + 1200;
+    ttsSpeakingUntil = Date.now() + 400;
     if (ttsResumeTimer) { clearTimeout(ttsResumeTimer); ttsResumeTimer = null; }
     stopRecognitionForTts();
     syncMicReadyVisuals();
@@ -2109,22 +2104,19 @@
   function resumeMicAfterTts(onDone) {
     if (ttsWatchdogTimer) { clearTimeout(ttsWatchdogTimer); ttsWatchdogTimer = null; }
     isTtsSpeaking = false;
-    ttsSpeakingUntil = Date.now() + 120;
+    ttsSpeakingUntil = 0;
+    ttsMutedMic = false;
     clearVoiceMemory(true);
-    if (ttsResumeTimer) clearTimeout(ttsResumeTimer);
-    ttsResumeTimer = setTimeout(() => {
-      ttsMutedMic = false;
-      if (optStt && micEnabled && currentView === 'game' && !levelSubmitted && !timeExpired) {
-        startContinuousMic();
-      }
-      if (typeof onDone === 'function') onDone();
-      else syncMicReadyVisuals();
-    }, 80);
+    if (optStt && micEnabled && currentView === 'game' && !levelSubmitted && !timeExpired) {
+      startContinuousMic();
+    }
+    if (typeof onDone === 'function') onDone();
+    else syncMicReadyVisuals();
   }
 
   function speakQuestionWithAnswer(multiplier, table, answer, onDone) {
     if (!optTts || !('speechSynthesis' in window)) {
-      setTimeout(() => { if (typeof onDone === 'function') onDone(); }, 40);
+      if (typeof onDone === 'function') onDone();
       return;
     }
     let finished = false;
@@ -2255,5 +2247,3 @@
 </script>
 </body>
 </html>
-
-  
