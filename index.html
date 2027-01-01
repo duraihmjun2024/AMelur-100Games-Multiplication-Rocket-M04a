@@ -1332,6 +1332,7 @@
           }
         });
         keyInput.addEventListener('input', (e) => handleInputValue(cIdx, r, multiplier, e.target.value, false, 'typed'));
+        keyInput.addEventListener('change', (e) => handleInputValue(cIdx, r, multiplier, e.target.value, true, 'typed'));
         keyInput.addEventListener('keydown', (e) => {
           if (e.key === 'Enter') handleInputValue(cIdx, r, multiplier, e.target.value, true, 'typed');
         });
@@ -1364,13 +1365,14 @@
           voiceInput.placeholder = lang === 'en' ? 'Key/Mic' : 'விசை/குரல்';
           voiceInput.addEventListener('input', (e) => {
             const val = e.target.value;
-            state.answers[r] = val;
-            const kBox = document.getElementById(`inp-${cIdx}-${r}`);
-            if (kBox && !kBox.disabled) kBox.value = val;
-            handleInputValue(cIdx, r, multiplier, val, false, 'typed');
+            state.voiceAnswers[r] = val;
+            handleInputValue(cIdx, r, multiplier, val, false, 'fallback_voice');
+          });
+          voiceInput.addEventListener('change', (e) => {
+            handleInputValue(cIdx, r, multiplier, e.target.value, true, 'fallback_voice');
           });
           voiceInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') handleInputValue(cIdx, r, multiplier, e.target.value, true, 'typed');
+            if (e.key === 'Enter') handleInputValue(cIdx, r, multiplier, e.target.value, true, 'fallback_voice');
           });
         } else {
           voiceInput.addEventListener('keydown', (e) => { e.preventDefault(); });
@@ -1566,27 +1568,30 @@
   function handleInputValue(cIdx, r, multiplier, rawVal, forceCheck = false, source = 'typed') {
     if (cIdx !== activeCol || r !== activeRowIdx || levelSubmitted || timeExpired || rowTransitioning) return;
     const state = colState[cIdx];
-    const isVoice = source === 'voice';
+    const keyInp = document.getElementById(`inp-${cIdx}-${r}`);
+    const voiceInp = document.getElementById(`vinp-${cIdx}-${r}`);
+    const isFallbackVoiceBox = source === 'fallback_voice' || (document.activeElement === voiceInp && state.kbFallbackRow && state.kbFallbackRow[r]);
+    const isVoice = source === 'voice' || isFallbackVoiceBox;
 
-    if (isVoice && state.voiceStatus[r] === 'correct') return;
-    if (isVoice && optKey && state.status[r] !== 'correct') return;
-    if (!isVoice && state.status[r] === 'correct') return;
+    if (source === 'voice' && state.voiceStatus[r] === 'correct') return;
+    if (source === 'voice' && optKey && state.status[r] !== 'correct') return;
+    if (source === 'typed' && state.status[r] === 'correct') return;
+    if (isFallbackVoiceBox && state.voiceStatus[r] === 'correct') return;
 
     const key = rowKey(cIdx, r);
     const trimmed = String(rawVal).trim();
     const correct = multiplier * selectedTable;
     const expectedStr = String(correct);
 
-    if (isVoice && (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil)) return;
+    if (source === 'voice' && (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil)) return;
 
-    // Store value ONLY in the matching input type's array
-    if (isVoice) state.voiceAnswers[r] = trimmed;
+    // Store value in the matching input type's array
+    if (isFallbackVoiceBox) state.voiceAnswers[r] = trimmed;
+    else if (source === 'voice') state.voiceAnswers[r] = trimmed;
     else state.answers[r] = trimmed;
 
     if (!forceCheck && trimmed.length < expectedStr.length) return;
 
-    const keyInp = document.getElementById(`inp-${cIdx}-${r}`);
-    const voiceInp = document.getElementById(`vinp-${cIdx}-${r}`);
     const targetInp = isVoice ? voiceInp : keyInp;
     const rowEl = targetInp ? targetInp.closest('.eq-row') : null;
 
