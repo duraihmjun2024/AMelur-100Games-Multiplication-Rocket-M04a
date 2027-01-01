@@ -529,6 +529,61 @@
       .app { height: auto; min-height: 100vh; grid-template-rows: auto 1fr; }
       .topbar { flex-wrap: wrap; height: auto; padding: 8px; }
     }
+
+    /* Voice Setup Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.78);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+      padding: 16px;
+    }
+    .modal-card {
+      background: var(--panel);
+      border: 2px solid var(--accent);
+      border-radius: 18px;
+      padding: 20px;
+      width: 100%;
+      max-width: 520px;
+      max-height: 90vh;
+      overflow-y: auto;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .modal-head h3 { margin: 0; color: var(--accent); font-size: 1.15rem; }
+    .vs-section {
+      background: var(--bg);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 10px;
+      font-size: 0.9rem;
+      line-height: 1.45;
+    }
+    .vs-section strong { color: var(--warn); }
+    .vs-list {
+      margin: 6px 0 0;
+      padding-left: 18px;
+      color: var(--text);
+    }
+    .vs-badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 800;
+      margin-right: 6px;
+    }
+    .vs-badge.ok { background: rgba(34,197,94,0.2); color: #86efac; border: 1px solid var(--success); }
+    .vs-badge.miss { background: rgba(239,68,68,0.2); color: #fecaca; border: 1px solid var(--danger); }
   </style>
 </head>
 <body>
@@ -564,6 +619,7 @@
       <button class="icon-btn hidden" id="btnSubmitLevel" onclick="submitLevel()" disabled>📤 <span id="lblSubmit">Submit</span></button>
       <button class="icon-btn hidden" id="micBtn" onclick="toggleContinuousMic()">🎤 <span id="micLabel">Mic Off</span></button>
       <button class="icon-btn active hidden" id="btnHint" onclick="toggleVisuals()">👁️ <span id="lblHint">Dots</span></button>
+      <button class="icon-btn" id="btnVoiceSetup" onclick="openVoiceSetupModal()" title="Voice & Language Pack Setup">🔊 <span id="lblVoiceSetup">Voices</span></button>
       <button class="icon-btn" id="btnLang" onclick="toggleLang()">தமிழ்</button>
       <button class="icon-btn" onclick="goFullscreen()" title="Fullscreen">⛶</button>
       <button class="icon-btn danger hidden" id="btnLogout" onclick="logoutSession()">🚪</button>
@@ -618,6 +674,47 @@
 
   <!-- VIEW 3: ACTIVE GAME BOARD -->
   <main class="columns-grid hidden" id="gameView"></main>
+</div>
+
+
+<!-- VOICE SETUP & CHECK MODAL -->
+<div class="modal-backdrop hidden" id="voiceSetupModal" onclick="if(event.target===this) closeVoiceSetupModal()">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h3 id="vsTitle">🔊 Voice &amp; Language Pack Setup</h3>
+      <button class="icon-btn" onclick="closeVoiceSetupModal()">✕</button>
+    </div>
+
+    <div class="vs-section">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <strong id="vsCheckHeading">Browser Voice Check</strong>
+        <button class="icon-btn active" onclick="checkInstalledVoices()">🔍 <span id="vsBtnCheck">Check Voices</span></button>
+      </div>
+      <div id="vsStatusBadges" style="margin-bottom:6px;"></div>
+      <div id="vsVoiceList" style="font-size:0.82rem;color:var(--muted);max-height:110px;overflow-y:auto;"></div>
+    </div>
+
+    <div class="vs-section">
+      <strong>Android Tablets &amp; Smartboards (IActive IA65 / Acer 65A)</strong>
+      <ol class="vs-list">
+        <li>Open <b>Settings → Accessibility → Text-to-speech output</b>.</li>
+        <li>Tap the gear icon next to <b>Speech services by Google</b> → <b>Install voice data</b>.</li>
+        <li>Download <b>Tamil (India)</b> and <b>English (India)</b>.</li>
+        <li>For offline STT: open <b>Settings → System → Languages &amp; input → On-screen keyboard → Google voice typing → Offline speech recognition</b> and install both packs.</li>
+      </ol>
+    </div>
+
+    <div class="vs-section">
+      <strong>Windows Laptop</strong>
+      <ol class="vs-list">
+        <li>Open <b>Settings → Time &amp; language → Language &amp; region</b>.</li>
+        <li>Add or select <b>Tamil (India)</b> and <b>English (India)</b> → <b>Language options</b>.</li>
+        <li>Download <b>Text-to-speech</b> and <b>Speech recognition</b> features, then restart Chrome/Edge.</li>
+      </ol>
+    </div>
+
+    <button class="btn-primary" onclick="closeVoiceSetupModal()" id="vsBtnDone">Done</button>
+  </div>
 </div>
 
 <script>
@@ -1556,7 +1653,11 @@
         }
       };
 
-      setTimeout(advanceAfterAnswer, 0);
+      if (optTts) {
+        speakQuestionWithAnswer(multiplier, selectedTable, correct, advanceAfterAnswer);
+      } else {
+        setTimeout(advanceAfterAnswer, 0);
+      }
     } else {
       // Only accept the right answer; clear wrong voice attempt immediately so mic stays ready
       if (isVoice) {
@@ -1911,7 +2012,7 @@
     // On Android tablets/smartboards, continuous=false + clean restart avoids silent freeze & permission loops
     rec.continuous = !isAndroidOrTouch();
     rec.interimResults = true;
-    rec.maxAlternatives = 1;
+    rec.maxAlternatives = 3;
     rec.lang = targetLang;
     recognition = rec;
 
@@ -1936,13 +2037,21 @@
       if (currentView !== 'game' || levelSubmitted || rowTransitioning) return;
 
       const latest = event.results[event.results.length - 1];
-      const transcript = latest[0].transcript.trim();
-      const spokenNum = extractSpokenDigits(transcript);
+      let transcript = latest[0].transcript.trim();
+      let spokenNum = '';
+      for (let i = 0; i < latest.length; i++) {
+        const alt = latest[i].transcript.trim();
+        const candidate = extractSpokenDigits(alt);
+        if (candidate) {
+          spokenNum = candidate;
+          transcript = alt;
+          break;
+        }
+      }
 
       const chip = document.getElementById('activeVoiceChip');
       if (!spokenNum) {
-        // Do not display raw words like 'five' or 'hero' in voice chip
-        if (chip && chip.lastElementChild) chip.lastElementChild.textContent = '';
+        if (chip && chip.lastElementChild) chip.lastElementChild.textContent = transcript;
         return;
       }
 
@@ -2034,10 +2143,29 @@
     syncMicReadyVisuals();
   }
 
+  let cachedVoices = [];
+  function loadVoices() {
+    if ('speechSynthesis' in window) {
+      cachedVoices = window.speechSynthesis.getVoices() || [];
+    }
+  }
+  if ('speechSynthesis' in window) {
+    loadVoices();
+    window.speechSynthesis.onvoiceschanged = loadVoices;
+  }
+
+  function pickVoice(targetLang) {
+    if (!cachedVoices.length) loadVoices();
+    const prefix = targetLang.slice(0, 2).toLowerCase();
+    return cachedVoices.find(v => v.lang.toLowerCase() === targetLang.toLowerCase())
+        || cachedVoices.find(v => v.lang.toLowerCase().startsWith(prefix))
+        || null;
+  }
+
   function pauseMicForTts() {
     isTtsSpeaking = true;
     ttsMutedMic = micEnabled;
-    ttsSpeakingUntil = Date.now() + 2500;
+    ttsSpeakingUntil = Date.now() + 1200;
     if (ttsResumeTimer) { clearTimeout(ttsResumeTimer); ttsResumeTimer = null; }
     stopRecognitionForTts();
     syncMicReadyVisuals();
@@ -2046,7 +2174,7 @@
   function resumeMicAfterTts(onDone) {
     if (ttsWatchdogTimer) { clearTimeout(ttsWatchdogTimer); ttsWatchdogTimer = null; }
     isTtsSpeaking = false;
-    ttsSpeakingUntil = Date.now() + 450;
+    ttsSpeakingUntil = Date.now() + 120;
     clearVoiceMemory(true);
     if (ttsResumeTimer) clearTimeout(ttsResumeTimer);
     ttsResumeTimer = setTimeout(() => {
@@ -2056,12 +2184,12 @@
       }
       if (typeof onDone === 'function') onDone();
       else syncMicReadyVisuals();
-    }, 250);
+    }, 80);
   }
 
   function speakQuestionWithAnswer(multiplier, table, answer, onDone) {
     if (!optTts || !('speechSynthesis' in window)) {
-      setTimeout(() => { if (typeof onDone === 'function') onDone(); }, 140);
+      setTimeout(() => { if (typeof onDone === 'function') onDone(); }, 40);
       return;
     }
     let finished = false;
@@ -2074,15 +2202,19 @@
     try {
       pauseMicForTts();
       window.speechSynthesis.cancel();
+      const targetLang = lang === 'en' ? 'en-IN' : 'ta-IN';
       const text = lang === 'en'
         ? `${multiplier} times ${table} equals ${answer}`
         : `${multiplier} பெருக்கல் ${table} சமம் ${answer}`;
       const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
+      utter.lang = targetLang;
+      const v = pickVoice(targetLang);
+      if (v) utter.voice = v;
+      utter.rate = 1.05;
       utter.onstart = pauseMicForTts;
       utter.onend = finishOnce;
       utter.onerror = finishOnce;
-      ttsWatchdogTimer = setTimeout(finishOnce, 3500);
+      ttsWatchdogTimer = setTimeout(finishOnce, 2200);
       window.speechSynthesis.speak(utter);
     } catch (e) {
       finishOnce();
@@ -2101,6 +2233,8 @@
     lang = lang === 'en' ? 'ta' : 'en';
     document.getElementById('btnLang').textContent = lang === 'en' ? 'தமிழ்' : 'English';
     document.getElementById('lblHint').textContent = lang === 'en' ? 'Dots' : 'புள்ளி';
+    const vsLbl = document.getElementById('lblVoiceSetup');
+    if (vsLbl) vsLbl.textContent = lang === 'en' ? 'Voices' : 'குரல்கள்';
     document.getElementById('authHeading').textContent = lang === 'en' ? 'Gmail OTP Login' : 'Gmail OTP உள்நுழைவு';
     document.getElementById('lblName').textContent = lang === 'en' ? 'Student Name' : 'மாணவர் பெயர்';
     document.getElementById('lblEmail').textContent = lang === 'en' ? 'Gmail Address' : 'Gmail முகவரி';
@@ -2122,7 +2256,9 @@
       updateMicButtonUI();
       updateSubmitButtonUI();
       renderBoard();
-      if (recognition) {
+      if (optStt && micEnabled) {
+        startContinuousMic(true);
+      } else if (recognition) {
         recognition.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
       }
       focusCurrentRow();
@@ -2131,6 +2267,47 @@
       renderLobby();
     } else {
       document.getElementById('uiTitle').textContent = lang === 'en' ? 'Multiplication Rocket' : 'பெருக்கல் ராக்கெட்';
+    }
+  }
+
+  function openVoiceSetupModal() {
+    document.getElementById('voiceSetupModal').classList.remove('hidden');
+    checkInstalledVoices();
+  }
+
+  function closeVoiceSetupModal() {
+    document.getElementById('voiceSetupModal').classList.add('hidden');
+  }
+
+  function checkInstalledVoices() {
+    const badgesEl = document.getElementById('vsStatusBadges');
+    const listEl = document.getElementById('vsVoiceList');
+    if (!('speechSynthesis' in window)) {
+      badgesEl.innerHTML = '<span class="vs-badge miss">TTS not supported</span>';
+      listEl.textContent = '';
+      return;
+    }
+    const voices = window.speechSynthesis.getVoices() || [];
+    cachedVoices = voices;
+    const hasEnIn = voices.some(v => v.lang.toLowerCase().startsWith('en'));
+    const hasTaIn = voices.some(v => v.lang.toLowerCase().startsWith('ta'));
+    const exactEnIn = voices.some(v => v.lang.toLowerCase() === 'en-in');
+    const exactTaIn = voices.some(v => v.lang.toLowerCase() === 'ta-in');
+
+    badgesEl.innerHTML =
+      `<span class="vs-badge ${exactTaIn ? 'ok' : (hasTaIn ? 'ok' : 'miss')}">${exactTaIn ? '✓ ta-IN' : (hasTaIn ? '✓ ta (fallback)' : '✕ ta-IN missing')}</span>` +
+      `<span class="vs-badge ${exactEnIn ? 'ok' : (hasEnIn ? 'ok' : 'miss')}">${exactEnIn ? '✓ en-IN' : (hasEnIn ? '✓ en (fallback)' : '✕ en-IN missing')}</span>`;
+
+    const relevant = voices.filter(v => {
+      const l = v.lang.toLowerCase();
+      return l.startsWith('ta') || l.startsWith('en');
+    });
+    if (!relevant.length) {
+      listEl.textContent = lang === 'en'
+        ? 'No Tamil or English voices reported yet by this browser.'
+        : 'இந்த உலாவியில் தமிழ் அல்லது ஆங்கிலக் குரல்கள் இன்னும் இல்லை.';
+    } else {
+      listEl.innerHTML = relevant.map(v => `<div>• ${v.name} (<b>${v.lang}</b>)</div>`).join('');
     }
   }
 
