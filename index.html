@@ -608,11 +608,11 @@
           <span id="lblChkTts">TTS</span>
         </label>
         <label class="chk-pill" title="Enable/Disable Voice Input (STT)">
-          <input type="checkbox" id="chkStt" checked onchange="onModeOptionChange('stt')" />
+          <input type="checkbox" id="chkStt" onchange="onModeOptionChange('stt')" />
           <span id="lblChkStt">STT</span>
         </label>
         <label class="chk-pill" title="Enable/Disable Keyboard Input">
-          <input type="checkbox" id="chkKey" onchange="onModeOptionChange('key')" />
+          <input type="checkbox" id="chkKey" checked onchange="onModeOptionChange('key')" />
           <span id="lblChkKey">Keyboard</span>
         </label>
       </div>
@@ -746,8 +746,8 @@
   let lang = 'en';
   let showDots = true;
   let optTts = false;
-  let optStt = true;
-  let optKey = false;
+  let optStt = false;
+  let optKey = true;
   let session = null;
   let serverProgress = {};
   let currentView = 'auth'; // 'auth' | 'lobby' | 'game'
@@ -1308,62 +1308,25 @@
       const inputsWrap = document.createElement('div');
       inputsWrap.className = 'eq-inputs';
 
-      const kbFallbackActive = !!(state.kbFallbackRow && state.kbFallbackRow[r]) && !optKey;
-      const voiceInput = document.createElement('input');
-      voiceInput.type = kbFallbackActive ? 'number' : 'text';
-      voiceInput.inputMode = kbFallbackActive ? 'numeric' : 'none';
-      voiceInput.readOnly = !kbFallbackActive;
-      voiceInput.tabIndex = 0;
-      if (!kbFallbackActive) {
-        voiceInput.setAttribute('readonly', 'readonly');
-      } else {
-        voiceInput.removeAttribute('readonly');
+      // Single unified box per row: KB answer first, then Voice answer in the SAME box when STT is enabled
+      const unifiedInput = document.createElement('input');
+      unifiedInput.type = 'number';
+      unifiedInput.inputMode = 'numeric';
+      unifiedInput.setAttribute('autocomplete', 'off');
+      const rowDoneAll = isRowCorrect;
+      unifiedInput.className = 'inline-input' + (rowDoneAll ? ' box-done' : '');
+      if (isCurrentRow && keyDone && optStt && !voiceDone && micEnabled && !ttsMutedMic && !isTtsSpeaking && Date.now() >= ttsSpeakingUntil) {
+        unifiedInput.classList.add('mic-ready');
       }
-      voiceInput.setAttribute('autocomplete', 'off');
-      voiceInput.className = 'inline-input voice-box' + (voiceDone ? ' box-done' : '');
-      if (isCurrentRow && !voiceDone && !kbFallbackActive && micEnabled && !ttsMutedMic && !isTtsSpeaking && Date.now() >= ttsSpeakingUntil) {
-        voiceInput.classList.add('mic-ready');
-      }
-      voiceInput.id = `vinp-${cIdx}-${r}`;
-      voiceInput.placeholder = kbFallbackActive
-        ? (lang === 'en' ? 'Type' : 'தட்டச்சு')
-        : (lang === 'en' ? 'Mic' : 'குரல்');
-      voiceInput.value = state.voiceAnswers[r];
-      voiceInput.disabled = locked || voiceDone || r !== activeRowIdx;
-      voiceInput.setAttribute('onpaste', 'return false;');
-      if (kbFallbackActive) {
-        voiceInput.addEventListener('input', (e) => handleInputValue(cIdx, r, multiplier, e.target.value, false, 'voice'));
-        voiceInput.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter') handleInputValue(cIdx, r, multiplier, e.target.value, true, 'voice');
-        });
-      } else {
-        voiceInput.addEventListener('keydown', (e) => { e.preventDefault(); });
-        voiceInput.addEventListener('beforeinput', (e) => { e.preventDefault(); });
-        voiceInput.addEventListener('click', () => {
-          if (!locked && !rowTransitioning && !voiceDone && optStt) {
-            if (activeRowIdx !== r) {
-              activeRowIdx = r;
-              highlightCurrentRow();
-              updateObjectsPanel(cIdx, multiplier);
-            }
-            clearVoiceMemory(true);
-            startContinuousMic();
-          }
-        });
-      }
-
-      const keyInput = document.createElement('input');
-      keyInput.type = 'number';
-      keyInput.inputMode = 'numeric';
-      keyInput.className = 'inline-input' + (keyDone ? ' box-done' : '');
-      keyInput.id = `inp-${cIdx}-${r}`;
-      keyInput.placeholder = lang === 'en' ? 'Key' : 'விசை';
-      keyInput.value = state.answers[r];
-      keyInput.disabled = locked || keyDone || r !== activeRowIdx;
-      keyInput.setAttribute('onpaste', 'return false;');
-      keyInput.addEventListener('focus', () => {
-        if (!locked && !rowTransitioning && !keyDone) {
-          clearVoiceMemory(true);
+      unifiedInput.id = `inp-${cIdx}-${r}`;
+      unifiedInput.placeholder = !keyDone
+        ? (lang === 'en' ? 'Key' : 'விசை')
+        : (optStt && !voiceDone ? (lang === 'en' ? 'Mic' : 'குரல்') : (lang === 'en' ? 'Key' : 'விசை'));
+      unifiedInput.value = !keyDone ? state.answers[r] : (state.voiceAnswers[r] || state.answers[r]);
+      unifiedInput.disabled = locked || rowDoneAll || r !== activeRowIdx;
+      unifiedInput.setAttribute('onpaste', 'return false;');
+      unifiedInput.addEventListener('focus', () => {
+        if (!locked && !rowTransitioning && !rowDoneAll) {
           if (activeRowIdx !== r) {
             activeRowIdx = r;
             highlightCurrentRow();
@@ -1371,13 +1334,11 @@
           }
         }
       });
-      keyInput.addEventListener('input', (e) => handleInputValue(cIdx, r, multiplier, e.target.value, false, 'typed'));
-      keyInput.addEventListener('keydown', (e) => {
+      unifiedInput.addEventListener('input', (e) => handleInputValue(cIdx, r, multiplier, e.target.value, false, 'typed'));
+      unifiedInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') handleInputValue(cIdx, r, multiplier, e.target.value, true, 'typed');
       });
-
-      if (optStt) inputsWrap.appendChild(voiceInput);
-      if (optKey) inputsWrap.appendChild(keyInput);
+      inputsWrap.appendChild(unifiedInput);
 
       rowDiv.appendChild(eqText);
       rowDiv.appendChild(inputsWrap);
@@ -1583,44 +1544,40 @@
       clearRowTimer(key);
       const ansStr = String(correct);
 
-      // Update ONLY the box matching the input source
-      if (isVoice) {
+      if (!isVoice) {
+        // Step 1: KB answer accepted first
+        state.status[r] = 'correct';
+        state.answers[r] = ansStr;
+        if (optStt && state.voiceStatus[r] !== 'correct') {
+          // Clear box so student speaks the voice answer into the SAME box
+          if (keyInp) {
+            keyInp.value = '';
+            keyInp.placeholder = lang === 'en' ? 'Mic' : 'குரல்';
+            keyInp.classList.add('mic-ready');
+          }
+          if (rowEl) rowEl.classList.remove('wrong');
+          startContinuousMic();
+          syncMicReadyVisuals();
+          return;
+        }
+      } else {
+        // Step 2: Voice answer accepted in the same box
+        if (optKey && state.status[r] !== 'correct') {
+          // Enforce KB first unless already entered
+          if (keyInp) keyInp.value = '';
+          return;
+        }
         state.voiceStatus[r] = 'correct';
         state.voiceAnswers[r] = ansStr;
         voiceLockedRowKey = key;
         voiceAcceptUntil = 0;
-        if (voiceInp) {
-          voiceInp.value = ansStr;
-          voiceInp.disabled = true;
-          voiceInp.classList.add('box-done');
-          voiceInp.classList.remove('mic-ready');
-        }
-      } else {
-        state.status[r] = 'correct';
-        state.answers[r] = ansStr;
-        if (keyInp) {
-          keyInp.value = ansStr;
-          keyInp.disabled = true;
-          keyInp.classList.add('box-done');
-        }
       }
 
-      const fallbackUsed = (state.kbFallbackRow && state.kbFallbackRow[r]);
-      const bothDone = fallbackUsed
-        ? (state.voiceStatus[r] === 'correct' || state.status[r] === 'correct')
-        : ((!optStt || state.voiceStatus[r] === 'correct') && (!optKey || state.status[r] === 'correct'));
-
-      if (!bothDone) {
-        if (rowEl) rowEl.classList.remove('wrong');
-        if (!isVoice && voiceInp && !voiceInp.disabled) {
-          // Key finished first; keep voice ready
-          syncMicReadyVisuals();
-        } else if (isVoice && keyInp && !keyInp.disabled) {
-          // Voice finished first; focus key box
-          keyInp.focus();
-          syncMicReadyVisuals();
-        }
-        return;
+      if (keyInp) {
+        keyInp.value = ansStr;
+        keyInp.disabled = true;
+        keyInp.classList.add('box-done');
+        keyInp.classList.remove('mic-ready');
       }
 
       // Both Voice AND Key inputs are finished! Lock row, play TTS with answer, then advance.
@@ -2069,9 +2026,9 @@
       const correct = mult * selectedTable;
       const expectedStr = String(correct);
 
-      const activeVinp = document.getElementById(`vinp-${activeCol}-${r}`);
-      if (activeVinp && !activeVinp.disabled) {
-        activeVinp.value = spokenNum;
+      const activeBox = document.getElementById(`inp-${activeCol}-${r}`);
+      if (activeBox && !activeBox.disabled && (!optKey || curState.status[r] === 'correct')) {
+        activeBox.value = spokenNum;
         const shouldCheck = latest.isFinal || Number(spokenNum) === correct || spokenNum.length >= expectedStr.length;
         handleInputValue(activeCol, r, mult, spokenNum, shouldCheck, 'voice');
       }
