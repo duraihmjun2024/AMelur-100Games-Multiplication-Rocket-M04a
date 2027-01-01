@@ -430,17 +430,18 @@
     }
     .eq-inputs {
       display: flex;
+      flex-direction: column;
       align-items: center;
-      gap: 6px;
+      gap: 4px;
     }
     .inline-input {
       width: 89px;
-      height: 55px;
+      height: 36px;
       border-radius: 10px;
       border: 2px solid var(--panel-light);
       background: #0b1120;
       color: var(--warn);
-      font-size: 1.68rem;
+      font-size: 1.25rem;
       font-weight: 900;
       text-align: center;
       outline: none;
@@ -1353,8 +1354,27 @@
         voiceInput.value = state.voiceAnswers[r];
         voiceInput.disabled = locked || voiceDone || r !== activeRowIdx;
         voiceInput.setAttribute('onpaste', 'return false;');
-        voiceInput.addEventListener('keydown', (e) => { e.preventDefault(); });
-        voiceInput.addEventListener('beforeinput', (e) => { e.preventDefault(); });
+        const rowFallback = !!(state.kbFallbackRow && state.kbFallbackRow[r]);
+        if (rowFallback) {
+          voiceInput.type = 'number';
+          voiceInput.inputMode = 'numeric';
+          voiceInput.readOnly = false;
+          voiceInput.removeAttribute('readonly');
+          voiceInput.placeholder = lang === 'en' ? 'Key/Mic' : 'விசை/குரல்';
+          voiceInput.addEventListener('input', (e) => {
+            const val = e.target.value;
+            state.answers[r] = val;
+            const kBox = document.getElementById(`inp-${cIdx}-${r}`);
+            if (kBox && !kBox.disabled) kBox.value = val;
+            handleInputValue(cIdx, r, multiplier, val, false, 'typed');
+          });
+          voiceInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') handleInputValue(cIdx, r, multiplier, e.target.value, true, 'typed');
+          });
+        } else {
+          voiceInput.addEventListener('keydown', (e) => { e.preventDefault(); });
+          voiceInput.addEventListener('beforeinput', (e) => { e.preventDefault(); });
+        }
         voiceInput.addEventListener('click', () => {
           if (!locked && !rowTransitioning && !voiceDone && optStt) {
             if (activeRowIdx !== r) {
@@ -1522,21 +1542,41 @@
     const keyInp = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
     const fallbackActive = state && state.kbFallbackRow && state.kbFallbackRow[activeRowIdx];
 
-    // If 1st voice attempt failed (fallback active), enable & focus that SAME box for keyboard input
-    if (fallbackActive && !optKey && voiceInp && !voiceInp.disabled) {
+    const enableMicFallbackBox = () => {
+      if (!voiceInp || voiceInp.disabled) return;
       voiceInp.type = 'number';
       voiceInp.inputMode = 'numeric';
       voiceInp.readOnly = false;
       voiceInp.removeAttribute('readonly');
-      voiceInp.focus();
-      if (isTouchOnlyDevice()) {
-        try { voiceInp.click(); } catch (e) {}
-      }
-    } else if (optStt && voiceInp && !voiceInp.disabled) {
-      // When mic is ready for 1st attempt: place cursor in the voice box ONLY (no soft keyboard popup)
-      voiceInp.focus({ preventScroll: true });
-    } else if (keyInp && !keyInp.disabled) {
-      keyInp.focus();
+      voiceInp.placeholder = lang === 'en' ? 'Key/Mic' : 'விசை/குரல்';
+    };
+
+    if (fallbackActive && voiceInp && !voiceInp.disabled) {
+      enableMicFallbackBox();
+    }
+
+    // Rapidly engage both boxes in a fraction of a second (Key for typing, Mic ready for voice)
+    if (keyInp && !keyInp.disabled) {
+      keyInp.focus({ preventScroll: true });
+    }
+    if (voiceInp && !voiceInp.disabled && optStt) {
+      setTimeout(() => {
+        if (currentView !== 'game' || levelSubmitted || rowTransitioning) return;
+        const curV = document.getElementById(`vinp-${activeCol}-${activeRowIdx}`);
+        const curK = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
+        if (!curV || curV.disabled) return;
+        if (fallbackActive) {
+          enableMicFallbackBox();
+          curV.focus({ preventScroll: true });
+          setTimeout(() => {
+            if (curK && !curK.disabled && document.activeElement !== curV) {
+              curK.focus({ preventScroll: true });
+            }
+          }, 120);
+        } else {
+          curV.classList.add('mic-ready');
+        }
+      }, 60);
     }
     updateObjectsPanel(activeCol, mult);
     syncMicReadyVisuals();
@@ -1590,6 +1630,17 @@
           keyInp.value = ansStr;
           keyInp.disabled = true;
           keyInp.classList.add('box-done');
+        }
+        if (state.kbFallbackRow && state.kbFallbackRow[r] && state.voiceStatus[r] !== 'correct') {
+          state.voiceStatus[r] = 'correct';
+          state.voiceAnswers[r] = ansStr;
+          if (voiceInp) {
+            voiceInp.type = 'number';
+            voiceInp.value = ansStr;
+            voiceInp.disabled = true;
+            voiceInp.classList.add('box-done');
+            voiceInp.classList.remove('mic-ready');
+          }
         }
       }
 
@@ -1646,7 +1697,7 @@
         state.voiceFailCount[r] = (state.voiceFailCount[r] || 0) + 1;
         if (voiceInp) voiceInp.value = '';
         clearVoiceMemory(true);
-        if (state.voiceFailCount[r] >= 1 && !optKey) {
+        if (state.voiceFailCount[r] >= 1) {
           state.kbFallbackRow[r] = true;
           renderBoard();
           const sameBox = document.getElementById(`vinp-${cIdx}-${r}`);
@@ -1655,6 +1706,7 @@
             sameBox.inputMode = 'numeric';
             sameBox.readOnly = false;
             sameBox.removeAttribute('readonly');
+            sameBox.placeholder = lang === 'en' ? 'Key/Mic' : 'விசை/குரல்';
             sameBox.focus();
             if (isTouchOnlyDevice()) {
               try { sameBox.click(); } catch (e) {}
