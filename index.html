@@ -430,18 +430,18 @@
     }
     .eq-inputs {
       display: flex;
-      flex-direction: column;
+      flex-direction: row;
       align-items: center;
-      gap: 4px;
+      gap: 6px;
     }
     .inline-input {
       width: 89px;
-      height: 36px;
+      height: 55px;
       border-radius: 10px;
       border: 2px solid var(--panel-light);
       background: #0b1120;
       color: var(--warn);
-      font-size: 1.25rem;
+      font-size: 1.68rem;
       font-weight: 900;
       text-align: center;
       outline: none;
@@ -1542,41 +1542,19 @@
     const keyInp = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
     const fallbackActive = state && state.kbFallbackRow && state.kbFallbackRow[activeRowIdx];
 
-    const enableMicFallbackBox = () => {
-      if (!voiceInp || voiceInp.disabled) return;
+    // Both boxes are side-by-side and receive input simultaneously:
+    // Focus KB box for typing while Mic box stays yellow/listening in parallel.
+    if (fallbackActive && voiceInp && !voiceInp.disabled) {
       voiceInp.type = 'number';
       voiceInp.inputMode = 'numeric';
       voiceInp.readOnly = false;
       voiceInp.removeAttribute('readonly');
       voiceInp.placeholder = lang === 'en' ? 'Key/Mic' : 'விசை/குரல்';
-    };
-
-    if (fallbackActive && voiceInp && !voiceInp.disabled) {
-      enableMicFallbackBox();
-    }
-
-    // Rapidly engage both boxes in a fraction of a second (Key for typing, Mic ready for voice)
-    if (keyInp && !keyInp.disabled) {
+      voiceInp.focus({ preventScroll: true });
+    } else if (keyInp && !keyInp.disabled) {
       keyInp.focus({ preventScroll: true });
-    }
-    if (voiceInp && !voiceInp.disabled && optStt) {
-      setTimeout(() => {
-        if (currentView !== 'game' || levelSubmitted || rowTransitioning) return;
-        const curV = document.getElementById(`vinp-${activeCol}-${activeRowIdx}`);
-        const curK = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
-        if (!curV || curV.disabled) return;
-        if (fallbackActive) {
-          enableMicFallbackBox();
-          curV.focus({ preventScroll: true });
-          setTimeout(() => {
-            if (curK && !curK.disabled && document.activeElement !== curV) {
-              curK.focus({ preventScroll: true });
-            }
-          }, 120);
-        } else {
-          curV.classList.add('mic-ready');
-        }
-      }, 60);
+    } else if (voiceInp && !voiceInp.disabled && optStt) {
+      voiceInp.focus({ preventScroll: true });
     }
     updateObjectsPanel(activeCol, mult);
     syncMicReadyVisuals();
@@ -1644,14 +1622,26 @@
         }
       }
 
+      const voiceFirstSuccess = isVoice && !(state.voiceFailCount && state.voiceFailCount[r] > 0);
       const bothDone = (!optKey || state.status[r] === 'correct') && (!optStt || state.voiceStatus[r] === 'correct');
-      if (!bothDone) {
+      if (!bothDone && !voiceFirstSuccess) {
         if (rowEl) rowEl.classList.remove('wrong');
         if (!isVoice && voiceInp && !voiceInp.disabled && optStt && !micEnabled) {
           startContinuousMic();
         }
         syncMicReadyVisuals();
         return;
+      }
+
+      // If voice succeeded on 1st attempt, mark KB box done/synced and advance to NEXT question's KB box
+      if (voiceFirstSuccess && optKey && state.status[r] !== 'correct') {
+        state.status[r] = 'correct';
+        state.answers[r] = ansStr;
+        if (keyInp) {
+          keyInp.value = ansStr;
+          keyInp.disabled = true;
+          keyInp.classList.add('box-done');
+        }
       }
 
       // Both Voice AND Key inputs are finished! Lock row, play TTS with answer, then advance.
