@@ -1,8 +1,8 @@
 // ======================================================
-// PART-1: Google Apps Script Backend (Code.gs)
+// PART-1: Google Apps Script Backend (Code.gs) — v23
+// Date: 2027-01-01 19:14 IST
 // Multiplication Rocket — 4 Levels x 5 Tables x 3 Trials (1 Submit/Level)
-// Time Limits: L1 = 3m, L2 = 6m, L3 = 9m, L4 = 10m (Total = 28m)
-// Target Sheet: 1f6qlGbqOWVrcieRk4bhW7FwRR6uHipWjrAaZ_THFfWo
+// Rules: 1 OTP = 1 Level | 30 min Login Validity | 30 min Level Play
 // ======================================================
 
 const SPREADSHEET_ID    = '1izEb6yJDUFWrtB9z68IYGL4daMnjRkCPXaWsu7PxD2k';
@@ -10,18 +10,17 @@ const SHEET_OTP         = 'OTP_Logs';
 const SHEET_SCORES      = 'Game_Scores';
 const SHEET_LEVELS      = 'Level_Scores';
 
-const OTP_TTL_MS        = 10 * 60 * 1000; // 10 min to enter OTP
-const SESSION_TTL_MS    = 60 * 60 * 1000; // 60 min outer OTP session window
+const OTP_TTL_MS        = 30 * 60 * 1000; // 30 min to login with OTP
+const SESSION_TTL_MS    = 30 * 60 * 1000; // 30 min single-level gameplay window
 const MAX_LEVELS        = 4;
 const TABLES_PER_LEVEL  = 5;
 const TRIALS_PER_LEVEL  = 3;
-const MAX_TRIALS        = MAX_LEVELS * TRIALS_PER_LEVEL; // 12 trials total
 
 const LEVEL_TIME_LIMITS_SEC = {
-  1: 3 * 60,   // 180s
-  2: 6 * 60,   // 360s
-  3: 9 * 60,   // 540s
-  4: 10 * 60   // 600s
+  1: 30 * 60,  // 30 min max single-level gameplay window
+  2: 30 * 60,
+  3: 30 * 60,
+  4: 30 * 60
 };
 
 const LEVEL_TABLE_RANGES = {
@@ -33,7 +32,7 @@ const LEVEL_TABLE_RANGES = {
 
 const OTP_HEADERS = [
   'Timestamp', 'Name', 'Email', 'OTP', 'OtpExpiresAt',
-  'Status', 'MailStatus', 'SessionToken', 'SessionExpiresAt', 'TrialsCompleted'
+  'Status', 'MailStatus', 'SessionToken', 'SessionExpiresAt', 'TrialsCompleted', 'OtpLevel'
 ];
 
 const TRIAL_HEADERS = [
@@ -69,14 +68,17 @@ function doGet(e) {
   if (action === 'health') {
     return jsonResponse_({
       ok: true,
-      app: 'Multiplication Rocket API',
+      app: 'Multiplication Rocket API v23',
+      otpValidityMin: 30,
+      levelPlayLimitMin: 30,
+      oneOtpPerLevel: true,
       levels: MAX_LEVELS,
       tablesPerLevel: TABLES_PER_LEVEL,
       trialsPerLevel: TRIALS_PER_LEVEL,
       levelTimeLimitsSec: LEVEL_TIME_LIMITS_SEC
     });
   }
-  return jsonResponse_({ ok: true, message: 'Multiplication Rocket 4-Level API is running.' });
+  return jsonResponse_({ ok: true, message: 'Multiplication Rocket 4-Level API v23 is running.' });
 }
 
 function getOrCreateSheet_(name, headers) {
@@ -103,12 +105,13 @@ function normalizeLevel_(val) {
 }
 
 function getLevelLimitSec_(levelNum) {
-  return LEVEL_TIME_LIMITS_SEC[levelNum] || (3 * 60);
+  return LEVEL_TIME_LIMITS_SEC[levelNum] || (30 * 60);
 }
 
 function handleSendOtp_(data) {
   const name  = String(data.name || '').trim();
   const email = normalizeEmail_(data.email);
+  const targetLevel = normalizeLevel_(data.level || 0); // 0 = binds to first level played
 
   if (!name || !isValidEmail_(email)) {
     return { ok: false, message: 'Enter a valid Name and Gmail address.' };
@@ -126,29 +129,31 @@ function handleSendOtp_(data) {
     }
   }
 
+  const scopeLabel = targetLevel ? `Level ${targetLevel} (${LEVEL_TABLE_RANGES[targetLevel].label})` : '1 Selected Level';
+
   try {
     MailApp.sendEmail({
       to: email,
-      subject: 'Multiplication Rocket — Gmail OTP (4 Levels)',
+      subject: 'Multiplication Rocket — Gmail OTP (1 Level / 30 min)',
       body: [
         `Hello ${name},`,
         '',
         `Your OTP for Multiplication Rocket is: ${otp}`,
-        'Valid for 10 minutes.',
+        `Valid for: 30 minutes to login, and 30 minutes for gameplay.`,
+        `Scope: 1 OTP is strictly valid for ${scopeLabel}.`,
         '',
         'Structure: 4 Levels (5 Tables/Level, 3 Trials/Level, 1 Submit/Level)',
-        'Time Limits: Level 1 (Tables 1-5) = 3 min | Level 2 (Tables 6-10) = 6 min | Level 3 (Tables 11-15) = 9 min | Level 4 (Tables 16-20) = 10 min.',
         '',
         'Panchayat Union Primary School, Anjalam Melur'
       ].join('\n')
     });
   } catch (err) {
-    sheet.appendRow([now, name, email, otp, otpExpiresAt, 'FAILED', 'FAILED: ' + err.message, '', '', 0]);
+    sheet.appendRow([now, name, email, otp, otpExpiresAt, 'FAILED', 'FAILED: ' + err.message, '', '', 0, targetLevel]);
     return { ok: false, message: 'Could not send email OTP: ' + err.message };
   }
 
-  sheet.appendRow([now, name, email, otp, otpExpiresAt, 'PENDING', 'SENT', '', '', 0]);
-  return { ok: true, message: 'OTP sent to your Gmail inbox.' };
+  sheet.appendRow([now, name, email, otp, otpExpiresAt, 'PENDING', 'SENT', '', '', 0, targetLevel]);
+  return { ok: true, message: 'OTP sent to your Gmail inbox (valid 30 min for login & 30 min gameplay).' };
 }
 
 function handleVerifyOtp_(data) {
@@ -172,7 +177,7 @@ function handleVerifyOtp_(data) {
     if (rowEmail === email && status === 'PENDING') {
       if (isNaN(expTime.getTime()) || now > expTime) {
         sheet.getRange(i + 1, 6).setValue('EXPIRED');
-        return { ok: false, message: 'OTP expired. Please request a new OTP.' };
+        return { ok: false, message: 'OTP expired (30-min login window). Please request a new OTP.' };
       }
       if (rowOtp !== inputOtp) {
         return { ok: false, message: 'Incorrect OTP. Please try again.' };
@@ -186,15 +191,17 @@ function handleVerifyOtp_(data) {
       sheet.getRange(i + 1, 9).setValue(sessionExpiresAt);
       sheet.getRange(i + 1, 10).setValue(0);
 
-      const playerName = String(rows[i][1] || '');
-      const progress   = buildSessionProgress_(email, sessionToken);
+      const playerName  = String(rows[i][1] || '');
+      const boundLevel  = normalizeLevel_(rows[i][10] || 0);
+      const progress    = buildSessionProgress_(email, sessionToken);
 
       return {
         ok: true,
-        message: 'OTP verified! Ready for Multiplication Rocket.',
+        message: 'OTP verified! Valid for 30 minutes of single-level play.',
         name: playerName,
         email: rowEmail,
         sessionToken: sessionToken,
+        boundLevel: boundLevel,
         expiresAt: sessionExpiresAt.getTime(),
         remainingMs: SESSION_TTL_MS,
         maxLevels: MAX_LEVELS,
@@ -230,11 +237,16 @@ function validateActiveSession_(email, token) {
   const found    = findSessionRow_(otpSheet, email, token);
   if (!found) return { ok: false, expired: true, message: 'Session not found.' };
 
+  const status = String(found.row[5]);
+  if (status === 'COMPLETED' || status === 'SESSION_EXPIRED') {
+    return { ok: false, expired: true, remainingMs: 0, message: 'This OTP has already been used or expired. Request a new OTP.' };
+  }
+
   const expTime = new Date(found.row[8]);
   const now     = new Date();
   if (isNaN(expTime.getTime()) || now > expTime) {
     otpSheet.getRange(found.rowIndex, 6).setValue('SESSION_EXPIRED');
-    return { ok: false, expired: true, remainingMs: 0, message: 'OTP session expired. Request a new OTP.' };
+    return { ok: false, expired: true, remainingMs: 0, message: '30-minute OTP session expired. Request a new OTP.' };
   }
 
   return {
@@ -244,6 +256,7 @@ function validateActiveSession_(email, token) {
     rowIndex: found.rowIndex,
     row: found.row,
     name: String(found.row[1] || ''),
+    boundLevel: normalizeLevel_(found.row[10] || 0),
     expiresAt: expTime.getTime(),
     remainingMs: expTime.getTime() - now.getTime()
   };
@@ -307,6 +320,7 @@ function handleCheckSession_(data) {
     ok: true,
     expired: false,
     name: sess.name,
+    boundLevel: sess.boundLevel,
     expiresAt: sess.expiresAt,
     remainingMs: sess.remainingMs,
     progress: buildSessionProgress_(email, token)
@@ -322,6 +336,7 @@ function handleGetStatus_(data) {
   return {
     ok: true,
     name: sess.name,
+    boundLevel: sess.boundLevel,
     remainingMs: sess.remainingMs,
     levelRanges: LEVEL_TABLE_RANGES,
     levelTimeLimitsSec: LEVEL_TIME_LIMITS_SEC,
@@ -375,6 +390,18 @@ function handleSaveTrial_(data) {
 
   const levelNum = normalizeLevel_(data.level);
   if (!levelNum) return { ok: false, message: 'Invalid level (must be 1–4).' };
+
+  // Enforce 1 OTP = 1 Level
+  if (sess.boundLevel && sess.boundLevel !== levelNum) {
+    return {
+      ok: false,
+      locked: true,
+      message: `This OTP is locked to Level ${sess.boundLevel}. Request a new OTP for Level ${levelNum}.`
+    };
+  }
+  if (!sess.boundLevel) {
+    sess.otpSheet.getRange(sess.rowIndex, 11).setValue(levelNum);
+  }
 
   const progress = buildSessionProgress_(email, token);
   const lvlInfo  = progress[levelNum];
@@ -434,10 +461,7 @@ function handleSaveTrial_(data) {
     status: updatedLvl.trialsCompleted >= TRIALS_PER_LEVEL ? 'READY_TO_SUBMIT' : 'IN_PROGRESS'
   });
 
-  // Update total completed trials across session in OTP_Logs
-  let totalCompleted = 0;
-  for (let l = 1; l <= MAX_LEVELS; l++) totalCompleted += updatedProgress[l].trialsCompleted;
-  sess.otpSheet.getRange(sess.rowIndex, 10).setValue(totalCompleted);
+  sess.otpSheet.getRange(sess.rowIndex, 10).setValue(updatedLvl.trialsCompleted);
 
   return {
     ok: true,
@@ -446,6 +470,7 @@ function handleSaveTrial_(data) {
     trialsInLevel: updatedLvl.trialsCompleted,
     trialsPerLevel: TRIALS_PER_LEVEL,
     readyToSubmit: updatedLvl.trialsCompleted >= TRIALS_PER_LEVEL,
+    boundLevel: levelNum,
     progress: updatedProgress,
     message: `Level ${levelNum} — Trial ${nextTrial}/${TRIALS_PER_LEVEL} saved.`
   };
@@ -459,6 +484,14 @@ function handleSubmitLevel_(data) {
 
   const levelNum = normalizeLevel_(data.level);
   if (!levelNum) return { ok: false, message: 'Invalid level (must be 1–4).' };
+
+  if (sess.boundLevel && sess.boundLevel !== levelNum) {
+    return {
+      ok: false,
+      locked: true,
+      message: `This OTP is locked to Level ${sess.boundLevel}. Request a new OTP for Level ${levelNum}.`
+    };
+  }
 
   const progress = buildSessionProgress_(email, token);
   const lvlInfo  = progress[levelNum];
@@ -491,21 +524,18 @@ function handleSubmitLevel_(data) {
     status: 'SUBMITTED'
   });
 
+  // 1 OTP = 1 Level: close out this OTP immediately after its level is submitted
+  sess.otpSheet.getRange(sess.rowIndex, 6).setValue('COMPLETED');
+
   const updatedProgress = buildSessionProgress_(email, token);
-  const allSubmitted = [1, 2, 3, 4].every(l => updatedProgress[l].submitted);
-  if (allSubmitted) {
-    sess.otpSheet.getRange(sess.rowIndex, 6).setValue('COMPLETED');
-  }
 
   return {
     ok: true,
     level: levelNum,
     submitted: true,
-    allSubmitted: allSubmitted,
+    otpCompleted: true,
     progress: updatedProgress,
-    message: allSubmitted
-      ? 'All 4 levels submitted! Great job.'
-      : `Level ${levelNum} submitted (1 submit per level enforced).`
+    message: `Level ${levelNum} submitted! Request a new OTP for your next level.`
   };
 }
 
