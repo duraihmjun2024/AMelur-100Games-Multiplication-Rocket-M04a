@@ -1282,8 +1282,8 @@
     const hdrRow = document.createElement('div');
     hdrRow.className = 'box-header-row';
     let hdrHtml = '';
-    if (optStt) hdrHtml += `<span class="box-header-lbl">${lang === 'en' ? '🎤 Voice' : '🎤 குரல்'}</span>`;
     if (optKey) hdrHtml += `<span class="box-header-lbl">${lang === 'en' ? '⌨️ Key' : '⌨️ விசை'}</span>`;
+    if (optStt) hdrHtml += `<span class="box-header-lbl">${lang === 'en' ? '🎤 Voice' : '🎤 குரல்'}</span>`;
     hdrRow.innerHTML = hdrHtml;
     rowsList.appendChild(hdrRow);
 
@@ -1346,13 +1346,14 @@
         voiceInput.setAttribute('readonly', 'readonly');
         voiceInput.setAttribute('autocomplete', 'off');
         voiceInput.className = 'inline-input voice-box' + (voiceDone ? ' box-done' : '');
-        if (isCurrentRow && !voiceDone && micEnabled && !ttsMutedMic && !isTtsSpeaking && Date.now() >= ttsSpeakingUntil) {
+        const readyForVoice = isCurrentRow && (!optKey || keyDone) && !voiceDone;
+        if (readyForVoice && micEnabled && !ttsMutedMic && !isTtsSpeaking && Date.now() >= ttsSpeakingUntil) {
           voiceInput.classList.add('mic-ready');
         }
         voiceInput.id = `vinp-${cIdx}-${r}`;
         voiceInput.placeholder = lang === 'en' ? 'Mic' : 'குரல்';
         voiceInput.value = state.voiceAnswers[r];
-        voiceInput.disabled = locked || voiceDone || r !== activeRowIdx;
+        voiceInput.disabled = locked || voiceDone || r !== activeRowIdx || (optKey && !keyDone);
         voiceInput.setAttribute('onpaste', 'return false;');
         const rowFallback = !!(state.kbFallbackRow && state.kbFallbackRow[r]);
         if (rowFallback) {
@@ -1488,8 +1489,10 @@
     });
 
     if (listeningNow) {
+      const curState = colState[activeCol];
+      const kbReadyOrDone = !optKey || (curState && curState.status[activeRowIdx] === 'correct');
       const activeVoice = document.getElementById(`vinp-${activeCol}-${activeRowIdx}`);
-      if (activeVoice && !activeVoice.disabled) {
+      if (activeVoice && !activeVoice.disabled && kbReadyOrDone) {
         activeVoice.classList.add('mic-ready');
       }
     }
@@ -1523,7 +1526,7 @@
       }
       if (voiceInp) {
         voiceInp.classList.toggle('box-done', voiceDone);
-        voiceInp.disabled = locked || voiceDone || r !== activeRowIdx;
+        voiceInp.disabled = locked || voiceDone || r !== activeRowIdx || (optKey && !keyDone);
       }
     }
     syncMicReadyVisuals();
@@ -1542,18 +1545,18 @@
     const keyInp = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
     const fallbackActive = state && state.kbFallbackRow && state.kbFallbackRow[activeRowIdx];
 
-    // Both boxes are side-by-side and receive input simultaneously:
-    // Focus KB box for typing while Mic box stays yellow/listening in parallel.
-    if (fallbackActive && voiceInp && !voiceInp.disabled) {
-      voiceInp.type = 'number';
-      voiceInp.inputMode = 'numeric';
-      voiceInp.readOnly = false;
-      voiceInp.removeAttribute('readonly');
-      voiceInp.placeholder = lang === 'en' ? 'Key/Mic' : 'விசை/குரல்';
-      voiceInp.focus({ preventScroll: true });
-    } else if (keyInp && !keyInp.disabled) {
+    const keyDone = !optKey || (state && state.status[activeRowIdx] === 'correct');
+    // Strict order: 1) KB (left) -> 2) Mic (right) -> next question KB (left)
+    if (optKey && !keyDone && keyInp && !keyInp.disabled) {
       keyInp.focus({ preventScroll: true });
-    } else if (voiceInp && !voiceInp.disabled && optStt) {
+    } else if (optStt && voiceInp && !voiceInp.disabled) {
+      if (fallbackActive) {
+        voiceInp.type = 'number';
+        voiceInp.inputMode = 'numeric';
+        voiceInp.readOnly = false;
+        voiceInp.removeAttribute('readonly');
+        voiceInp.placeholder = lang === 'en' ? 'Key/Mic' : 'விசை/குரல்';
+      }
       voiceInp.focus({ preventScroll: true });
     }
     updateObjectsPanel(activeCol, mult);
@@ -1566,6 +1569,7 @@
     const isVoice = source === 'voice';
 
     if (isVoice && state.voiceStatus[r] === 'correct') return;
+    if (isVoice && optKey && state.status[r] !== 'correct') return;
     if (!isVoice && state.status[r] === 'correct') return;
 
     const key = rowKey(cIdx, r);
@@ -1622,26 +1626,20 @@
         }
       }
 
-      const voiceFirstSuccess = isVoice && !(state.voiceFailCount && state.voiceFailCount[r] > 0);
       const bothDone = (!optKey || state.status[r] === 'correct') && (!optStt || state.voiceStatus[r] === 'correct');
-      if (!bothDone && !voiceFirstSuccess) {
+      if (!bothDone) {
         if (rowEl) rowEl.classList.remove('wrong');
-        if (!isVoice && voiceInp && !voiceInp.disabled && optStt && !micEnabled) {
-          startContinuousMic();
+        // KB(left) just completed correctly -> clear voice memory, unlock & focus Mic(right)
+        if (!isVoice && optStt && voiceInp && state.voiceStatus[r] !== 'correct') {
+          clearVoiceMemory(true);
+          voiceInp.disabled = false;
+          voiceInp.focus({ preventScroll: true });
+          if (!micEnabled) {
+            startContinuousMic();
+          }
         }
         syncMicReadyVisuals();
         return;
-      }
-
-      // If voice succeeded on 1st attempt, mark KB box done/synced and advance to NEXT question's KB box
-      if (voiceFirstSuccess && optKey && state.status[r] !== 'correct') {
-        state.status[r] = 'correct';
-        state.answers[r] = ansStr;
-        if (keyInp) {
-          keyInp.value = ansStr;
-          keyInp.disabled = true;
-          keyInp.classList.add('box-done');
-        }
       }
 
       // Both Voice AND Key inputs are finished! Lock row, play TTS with answer, then advance.
@@ -2083,6 +2081,7 @@
       const r = activeRowIdx;
       const curState = colState[activeCol];
       if (!curState || curState.voiceStatus[r] === 'correct') return;
+      if (optKey && curState.status[r] !== 'correct') return;
 
       const key = rowKey(activeCol, r);
       if (voiceLockedRowKey === key || Date.now() < voiceAcceptUntil) return;
