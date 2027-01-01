@@ -1341,14 +1341,15 @@
         voiceInput.setAttribute('readonly', 'readonly');
         voiceInput.setAttribute('autocomplete', 'off');
         voiceInput.className = 'inline-input voice-box' + (voiceDone ? ' box-done' : '');
-        const readyForVoice = isCurrentRow && !voiceDone;
+        const kbFilled = !optKey || keyDone;
+        const readyForVoice = isCurrentRow && kbFilled && !voiceDone;
         if (readyForVoice && micEnabled && !ttsMutedMic && !isTtsSpeaking) {
           voiceInput.classList.add('mic-ready');
         }
         voiceInput.id = `vinp-${cIdx}-${r}`;
         voiceInput.placeholder = lang === 'en' ? 'Mic' : 'குரல்';
         voiceInput.value = state.voiceAnswers[r];
-        voiceInput.disabled = locked || voiceDone || r !== activeRowIdx;
+        voiceInput.disabled = locked || voiceDone || r !== activeRowIdx || !kbFilled;
         voiceInput.setAttribute('onpaste', 'return false;');
         const rowFallback = !!(state.kbFallbackRow && state.kbFallbackRow[r]);
         if (rowFallback) {
@@ -1373,7 +1374,7 @@
           voiceInput.addEventListener('beforeinput', (e) => { e.preventDefault(); });
         }
         voiceInput.addEventListener('click', () => {
-          if (!locked && !rowTransitioning && !voiceDone && optStt) {
+          if (!locked && !rowTransitioning && !voiceDone && optStt && (!optKey || state.status[r] === 'correct')) {
             if (activeRowIdx !== r) {
               activeRowIdx = r;
               highlightCurrentRow();
@@ -1484,8 +1485,10 @@
     });
 
     if (listeningNow) {
+      const curState = colState[activeCol];
+      const kbFilled = !optKey || (curState && curState.status[activeRowIdx] === 'correct');
       const activeVoice = document.getElementById(`vinp-${activeCol}-${activeRowIdx}`);
-      if (activeVoice && !activeVoice.disabled) {
+      if (activeVoice && !activeVoice.disabled && kbFilled) {
         activeVoice.classList.add('mic-ready');
       }
     }
@@ -1518,8 +1521,9 @@
         keyInp.disabled = locked || keyDone || r !== activeRowIdx;
       }
       if (voiceInp) {
+        const kbFilled = !optKey || keyDone;
         voiceInp.classList.toggle('box-done', voiceDone);
-        voiceInp.disabled = locked || voiceDone || r !== activeRowIdx;
+        voiceInp.disabled = locked || voiceDone || r !== activeRowIdx || !kbFilled;
       }
     }
     syncMicReadyVisuals();
@@ -1564,6 +1568,7 @@
     const isVoice = source === 'voice' || isFallbackVoiceBox;
 
     if (source === 'voice' && state.voiceStatus[r] === 'correct') return;
+    if (source === 'voice' && optKey && state.status[r] !== 'correct') return;
     if (source === 'typed' && state.status[r] === 'correct') return;
     if (isFallbackVoiceBox && state.voiceStatus[r] === 'correct') return;
 
@@ -1623,6 +1628,7 @@
         if (rowEl) rowEl.classList.remove('wrong');
         if (!isVoice && optStt && voiceInp && state.voiceStatus[r] !== 'correct') {
           voiceInp.disabled = false;
+          voiceInp.focus({ preventScroll: true });
           if (!micEnabled) startContinuousMic();
         }
         syncMicReadyVisuals();
@@ -2003,6 +2009,7 @@
       const r = activeRowIdx;
       const curState = colState[activeCol];
       if (!curState || curState.voiceStatus[r] === 'correct') return;
+      if (optKey && curState.status[r] !== 'correct') return;
 
       const key = rowKey(activeCol, r);
       if (voiceLockedRowKey === key) return;
