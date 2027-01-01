@@ -5,7 +5,7 @@
 // Target Sheet: 1f6qlGbqOWVrcieRk4bhW7FwRR6uHipWjrAaZ_THFfWo
 // ======================================================
 
-const SPREADSHEET_ID    = '1f6qlGbqOWVrcieRk4bhW7FwRR6uHipWjrAaZ_THFfWo';
+const SPREADSHEET_ID    = '1izEb6yJDUFWrtB9z68IYGL4daMnjRkCPXaWsu7PxD2k';
 const SHEET_OTP         = 'OTP_Logs';
 const SHEET_SCORES      = 'Game_Scores';
 const SHEET_LEVELS      = 'Level_Scores';
