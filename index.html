@@ -1582,29 +1582,26 @@
 
       if (optStt) {
         const voiceInput = document.createElement('input');
-        voiceInput.type = 'text';
-        voiceInput.inputMode = 'none';
-        voiceInput.readOnly = true;
-        voiceInput.setAttribute('readonly', 'readonly');
+        const rowFallback = !!(state.kbFallbackRow && state.kbFallbackRow[r]);
+        voiceInput.type = rowFallback ? 'number' : 'text';
+        voiceInput.inputMode = rowFallback ? 'numeric' : 'none';
+        voiceInput.readOnly = !rowFallback;
+        if (!rowFallback) voiceInput.setAttribute('readonly', 'readonly');
         voiceInput.setAttribute('autocomplete', 'off');
         voiceInput.className = 'inline-input voice-box' + (voiceDone ? ' box-done' : '');
-        const kbFilled = !optKey || keyDone;
+        const kbFilled = !optKey || keyDone || rowFallback;
         const readyForVoice = isCurrentRow && kbFilled && !voiceDone;
         if (readyForVoice && micEnabled && !ttsMutedMic && !isTtsSpeaking) {
           voiceInput.classList.add('mic-ready');
         }
         voiceInput.id = `vinp-${cIdx}-${r}`;
-        voiceInput.placeholder = lang === 'en' ? 'Mic' : 'குரல்';
+        voiceInput.placeholder = rowFallback
+          ? (lang === 'en' ? 'Key/Mic' : 'விசை/குரல்')
+          : (lang === 'en' ? 'Mic' : 'குரல்');
         voiceInput.value = state.voiceAnswers[r];
-        voiceInput.disabled = locked || voiceDone || r !== activeRowIdx || !kbFilled;
+        voiceInput.disabled = locked || voiceDone || r !== activeRowIdx || (!kbFilled && !rowFallback);
         voiceInput.setAttribute('onpaste', 'return false;');
-        const rowFallback = !!(state.kbFallbackRow && state.kbFallbackRow[r]);
         if (rowFallback) {
-          voiceInput.type = 'number';
-          voiceInput.inputMode = 'numeric';
-          voiceInput.readOnly = false;
-          voiceInput.removeAttribute('readonly');
-          voiceInput.placeholder = lang === 'en' ? 'Key/Mic' : 'விசை/குரல்';
           voiceInput.addEventListener('input', (e) => {
             const val = e.target.value;
             state.voiceAnswers[r] = val;
@@ -1621,13 +1618,13 @@
           voiceInput.addEventListener('beforeinput', (e) => { e.preventDefault(); });
         }
         voiceInput.addEventListener('click', () => {
-          if (!locked && !rowTransitioning && !voiceDone && optStt && (!optKey || state.status[r] === 'correct')) {
+          if (!locked && !rowTransitioning && !voiceDone && optStt && (!optKey || state.status[r] === 'correct' || rowFallback)) {
             if (activeRowIdx !== r) {
               activeRowIdx = r;
               highlightCurrentRow();
               updateObjectsPanel(cIdx, multiplier);
             }
-            startContinuousMic();
+            if (!rowFallback) startContinuousMic();
           }
         });
         inputsWrap.appendChild(voiceInput);
@@ -1761,6 +1758,7 @@
       const keyDone = state.status[r] === 'correct';
       const voiceDone = state.voiceStatus[r] === 'correct';
       const rowDone = keyDone && voiceDone;
+      const rowFallback = !!(state.kbFallbackRow && state.kbFallbackRow[r]);
 
       if (keyInp) {
         const rowEl = keyInp.closest('.eq-row');
@@ -1769,9 +1767,9 @@
         keyInp.disabled = locked || keyDone || r !== activeRowIdx;
       }
       if (voiceInp) {
-        const kbFilled = !optKey || keyDone;
+        const kbFilled = !optKey || keyDone || rowFallback;
         voiceInp.classList.toggle('box-done', voiceDone);
-        voiceInp.disabled = locked || voiceDone || r !== activeRowIdx || !kbFilled;
+        voiceInp.disabled = locked || voiceDone || r !== activeRowIdx || (!kbFilled && !rowFallback);
       }
     }
     syncMicReadyVisuals();
@@ -1795,6 +1793,7 @@
       keyInp.focus({ preventScroll: true });
     } else if (optStt && voiceInp && !voiceInp.disabled) {
       if (fallbackActive) {
+        voiceInp.disabled = false;
         voiceInp.type = 'number';
         voiceInp.inputMode = 'numeric';
         voiceInp.readOnly = false;
@@ -1816,7 +1815,7 @@
     const isVoice = source === 'voice' || isFallbackVoiceBox;
 
     if (source === 'voice' && state.voiceStatus[r] === 'correct') return;
-    if (source === 'voice' && optKey && state.status[r] !== 'correct') return;
+    if (source === 'voice' && optKey && state.status[r] !== 'correct' && !state.kbFallbackRow[r]) return;
     if (source === 'typed' && state.status[r] === 'correct') return;
     if (isFallbackVoiceBox && state.voiceStatus[r] === 'correct') return;
 
@@ -1849,6 +1848,15 @@
           voiceInp.disabled = true;
           voiceInp.classList.add('box-done');
           voiceInp.classList.remove('mic-ready');
+        }
+        if (state.kbFallbackRow && state.kbFallbackRow[r] && state.status[r] !== 'correct') {
+          state.status[r] = 'correct';
+          state.answers[r] = ansStr;
+          if (keyInp) {
+            keyInp.value = ansStr;
+            keyInp.disabled = true;
+            keyInp.classList.add('box-done');
+          }
         }
       } else {
         state.status[r] = 'correct';
@@ -1928,7 +1936,8 @@
           state.kbFallbackRow[r] = true;
           renderBoard();
           const sameBox = document.getElementById(`vinp-${cIdx}-${r}`);
-          if (sameBox && !sameBox.disabled) {
+          if (sameBox) {
+            sameBox.disabled = false;
             sameBox.type = 'number';
             sameBox.inputMode = 'numeric';
             sameBox.readOnly = false;
@@ -2258,7 +2267,7 @@
       const r = activeRowIdx;
       const curState = colState[activeCol];
       if (!curState || curState.voiceStatus[r] === 'correct') return;
-      if (optKey && curState.status[r] !== 'correct') return;
+      if (optKey && curState.status[r] !== 'correct' && !curState.kbFallbackRow[r]) return;
 
       const key = rowKey(activeCol, r);
       if (voiceLockedRowKey === key) return;
