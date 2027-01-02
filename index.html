@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Multiplication Rocket — 4 Levels (OTP v27)</title>
+  <title>Multiplication Rocket — 4 Levels (OTP v28)</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -516,7 +516,7 @@
     .floating-kb {
       position: fixed;
       right: 16px;
-      bottom: 16px;
+      bottom: 58px;
       z-index: 900;
       background: rgba(15, 23, 42, 0.96);
       border: 2px solid var(--accent);
@@ -669,7 +669,7 @@
 
 <script>
   const API_URL = 'https://script.google.com/macros/s/AKfycbz1NZ8ERJ2NEyLBX8X6pZNrf494LTJzIfC21GdOOr-0iPS3LlBHEjqRswrWoCTgPKEz/exec';
-  const SESSION_KEY = 'mr_otp_session_v27';
+  const SESSION_KEY = 'mr_otp_session_v28';
   const LEVEL_PLAY_LIMIT_SEC = 30 * 60;
   const VOICE_EXTRA_DELAY_MS = 0;
   const MIC_TO_KEY_FALLBACK_MS = 2000;
@@ -856,8 +856,8 @@
       micBoxKbAllowedRowKey = targetKey;
       const vInp = document.getElementById(`vinp-${cIdx}-${r}`);
       if (vInp && !vInp.disabled) {
-        vInp.readOnly = false;
-        vInp.inputMode = 'numeric';
+        vInp.readOnly = true;
+        vInp.inputMode = 'none';
         vInp.placeholder = 'Mic/Key';
         vInp.classList.remove('mic-ready');
         vInp.classList.add('kb-fallback');
@@ -957,7 +957,7 @@
       }
       // Allow floating KB to act as instant fallback inside Mic box once Key is done
       micBoxKbAllowedRowKey = rowKey(activeCol, activeRowIdx);
-      voiceInp.readOnly = false;
+      voiceInp.readOnly = true;
       voiceInp.classList.remove('mic-ready');
       voiceInp.classList.add('kb-fallback');
       return { el: voiceInp, source: 'voice_key' };
@@ -1311,7 +1311,8 @@
       if (optKey) {
         const keyInput = document.createElement('input');
         keyInput.type = 'number';
-        keyInput.inputMode = 'numeric';
+        keyInput.inputMode = 'none';
+        keyInput.readOnly = true;
         keyInput.className = 'inline-input' + (keyDone ? ' box-done' : '');
         keyInput.id = `inp-${cIdx}-${r}`;
         keyInput.placeholder = 'Key';
@@ -1326,8 +1327,8 @@
       if (optStt) {
         const voiceInput = document.createElement('input');
         voiceInput.type = 'text';
-        voiceInput.inputMode = allowMicKb ? 'numeric' : 'none';
-        voiceInput.readOnly = !allowMicKb;
+        voiceInput.inputMode = 'none';
+        voiceInput.readOnly = true;
         voiceInput.className = 'inline-input voice-box'
           + (voiceDone ? ' box-done' : '')
           + (isCurrent && micRunning && !ttsMutedMic && !allowMicKb ? ' mic-ready' : '')
@@ -1384,7 +1385,7 @@
     if (!panel) return;
     const clampedRow = Math.max(0, Math.min(ROWS_PER_COL - 1, activeRowIdx));
     const groupsToShow = Math.min(multiplier, 10);
-    panel.innerHTML = `<div class="obj-row-tag">${lang === 'en' ? 'Current Row' : 'நடப்பு வரிசை'} ${clampedRow + 1}/${ROWS_PER_COL}: ${multiplier} × ${selectedTable}</div>`;
+    panel.innerHTML = '';
 
     const wrap = document.createElement('div');
     wrap.className = 'obj-grid-wrap';
@@ -1808,6 +1809,24 @@
       if (optStt && !levelSubmitted) startContinuousMic(true);
     }
   }
+
+
+  // --- Physical Keyboard Listener (works even with Android soft-keyboard blocked) ---
+  document.addEventListener('keydown', (e) => {
+    if (currentView !== 'game' || levelSubmitted || timeExpired) return;
+    if (e.target && (e.target.tagName === 'SELECT' || e.target.closest('#authView, #lobbyView'))) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/^[0-9]$/.test(e.key)) {
+      e.preventDefault();
+      kbPress(e.key);
+    } else if (e.key === 'Backspace') {
+      e.preventDefault();
+      kbBackspace();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      kbEnter();
+    }
+  });
 
   window.onload = function () {
     if ('speechSynthesis' in window) {
