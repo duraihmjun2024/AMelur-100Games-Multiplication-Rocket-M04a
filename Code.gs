@@ -1,6 +1,6 @@
 // ======================================================
-// PART-1: Google Apps Script Backend (Code.gs) — v23
-// Date: 2027-01-01 19:14 IST
+// PART-1: Google Apps Script Backend (Code.gs) — v24
+// Date: 2027-01-02 IST
 // Multiplication Rocket — 4 Levels x 5 Tables x 3 Trials (1 Submit/Level)
 // Rules: 1 OTP = 1 Level | 30 min Login Validity | 30 min Level Play
 // ======================================================
@@ -17,7 +17,7 @@ const TABLES_PER_LEVEL  = 5;
 const TRIALS_PER_LEVEL  = 3;
 
 const LEVEL_TIME_LIMITS_SEC = {
-  1: 30 * 60,  // 30 min max single-level gameplay window
+  1: 30 * 60,
   2: 30 * 60,
   3: 30 * 60,
   4: 30 * 60
@@ -50,12 +50,12 @@ function doPost(e) {
     const data = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     const action = String(data.action || '').trim();
 
-    if (action === 'send_otp')        return jsonResponse_(handleSendOtp_(data));
-    if (action === 'verify_otp')      return jsonResponse_(handleVerifyOtp_(data));
-    if (action === 'check_session')   return jsonResponse_(handleCheckSession_(data));
-    if (action === 'get_status')      return jsonResponse_(handleGetStatus_(data));
-    if (action === 'save_trial')      return jsonResponse_(handleSaveTrial_(data));
-    if (action === 'submit_level')    return jsonResponse_(handleSubmitLevel_(data));
+    if (action === 'send_otp')      return jsonResponse_(handleSendOtp_(data));
+    if (action === 'verify_otp')    return jsonResponse_(handleVerifyOtp_(data));
+    if (action === 'check_session') return jsonResponse_(handleCheckSession_(data));
+    if (action === 'get_status')    return jsonResponse_(handleGetStatus_(data));
+    if (action === 'save_trial')    return jsonResponse_(handleSaveTrial_(data));
+    if (action === 'submit_level')  return jsonResponse_(handleSubmitLevel_(data));
 
     return jsonResponse_({ ok: false, message: 'Unknown action: ' + action });
   } catch (err) {
@@ -68,7 +68,7 @@ function doGet(e) {
   if (action === 'health') {
     return jsonResponse_({
       ok: true,
-      app: 'Multiplication Rocket API v23',
+      app: 'Multiplication Rocket API v24',
       otpValidityMin: 30,
       levelPlayLimitMin: 30,
       oneOtpPerLevel: true,
@@ -78,7 +78,7 @@ function doGet(e) {
       levelTimeLimitsSec: LEVEL_TIME_LIMITS_SEC
     });
   }
-  return jsonResponse_({ ok: true, message: 'Multiplication Rocket 4-Level API v23 is running.' });
+  return jsonResponse_({ ok: true, message: 'Multiplication Rocket 4-Level API v24 is running.' });
 }
 
 function getOrCreateSheet_(name, headers) {
@@ -109,9 +109,9 @@ function getLevelLimitSec_(levelNum) {
 }
 
 function handleSendOtp_(data) {
-  const name  = String(data.name || '').trim();
-  const email = normalizeEmail_(data.email);
-  const targetLevel = normalizeLevel_(data.level || 0); // 0 = binds to first level played
+  const name        = String(data.name || '').trim();
+  const email       = normalizeEmail_(data.email);
+  const targetLevel = normalizeLevel_(data.level || 0);
 
   if (!name || !isValidEmail_(email)) {
     return { ok: false, message: 'Enter a valid Name and Gmail address.' };
@@ -122,14 +122,16 @@ function handleSendOtp_(data) {
   const otpExpiresAt = new Date(now.getTime() + OTP_TTL_MS);
 
   const sheet = getOrCreateSheet_(SHEET_OTP, OTP_HEADERS);
-  const rows = sheet.getDataRange().getValues();
+  const rows  = sheet.getDataRange().getValues();
   for (let i = 1; i < rows.length; i++) {
     if (normalizeEmail_(rows[i][2]) === email && String(rows[i][5]) === 'PENDING') {
       sheet.getRange(i + 1, 6).setValue('SUPERSEDED');
     }
   }
 
-  const scopeLabel = targetLevel ? `Level ${targetLevel} (${LEVEL_TABLE_RANGES[targetLevel].label})` : '1 Selected Level';
+  const scopeLabel = targetLevel
+    ? `Level ${targetLevel} (${LEVEL_TABLE_RANGES[targetLevel].label})`
+    : '1 Selected Level';
 
   try {
     MailApp.sendEmail({
@@ -191,9 +193,9 @@ function handleVerifyOtp_(data) {
       sheet.getRange(i + 1, 9).setValue(sessionExpiresAt);
       sheet.getRange(i + 1, 10).setValue(0);
 
-      const playerName  = String(rows[i][1] || '');
-      const boundLevel  = normalizeLevel_(rows[i][10] || 0);
-      const progress    = buildSessionProgress_(email, sessionToken);
+      const playerName = String(rows[i][1] || '');
+      const boundLevel = normalizeLevel_(rows[i][10] || 0);
+      const progress   = buildSessionProgress_(email, sessionToken);
 
       return {
         ok: true,
@@ -209,7 +211,8 @@ function handleVerifyOtp_(data) {
         trialsPerLevel: TRIALS_PER_LEVEL,
         levelRanges: LEVEL_TABLE_RANGES,
         levelTimeLimitsSec: LEVEL_TIME_LIMITS_SEC,
-        progress: progress
+        progress: progress,
+        levelStats: buildLevelSubmissionStats_()
       };
     }
   }
@@ -310,6 +313,39 @@ function buildSessionProgress_(email, token) {
   return levels;
 }
 
+function buildLevelSubmissionStats_() {
+  const levelSheet = getOrCreateSheet_(SHEET_LEVELS, LEVEL_HEADERS);
+  const rows = levelSheet.getDataRange().getValues();
+
+  const usersByLevel = { 1: {}, 2: {}, 3: {}, 4: {} };
+  const timesByLevel = { 1: [], 2: [], 3: [], 4: [] };
+
+  for (let i = 1; i < rows.length; i++) {
+    const email = normalizeEmail_(rows[i][2]);
+    const lvl   = normalizeLevel_(rows[i][4]);
+    const submittedFlag = String(rows[i][10]).toUpperCase() === 'YES' || String(rows[i][11]).toUpperCase() === 'SUBMITTED';
+    if (!lvl || !submittedFlag) continue;
+
+    if (email) usersByLevel[lvl][email] = true;
+    const sec = parseHmsToSec_(rows[i][8]);
+    if (Number.isFinite(sec) && sec >= 0) timesByLevel[lvl].push(sec);
+  }
+
+  const stats = {};
+  for (let l = 1; l <= MAX_LEVELS; l++) {
+    const times = timesByLevel[l];
+    const count = times.length;
+    stats[l] = {
+      usersCount: Object.keys(usersByLevel[l]).length,
+      submissionsCount: count,
+      avgSec: count ? Math.round(times.reduce((a, b) => a + b, 0) / count) : null,
+      minSec: count ? Math.min.apply(null, times) : null,
+      maxSec: count ? Math.max.apply(null, times) : null
+    };
+  }
+  return stats;
+}
+
 function handleCheckSession_(data) {
   const email = normalizeEmail_(data.email);
   const token = String(data.sessionToken || '').trim();
@@ -323,7 +359,8 @@ function handleCheckSession_(data) {
     boundLevel: sess.boundLevel,
     expiresAt: sess.expiresAt,
     remainingMs: sess.remainingMs,
-    progress: buildSessionProgress_(email, token)
+    progress: buildSessionProgress_(email, token),
+    levelStats: buildLevelSubmissionStats_()
   };
 }
 
@@ -340,7 +377,8 @@ function handleGetStatus_(data) {
     remainingMs: sess.remainingMs,
     levelRanges: LEVEL_TABLE_RANGES,
     levelTimeLimitsSec: LEVEL_TIME_LIMITS_SEC,
-    progress: buildSessionProgress_(email, token)
+    progress: buildSessionProgress_(email, token),
+    levelStats: buildLevelSubmissionStats_()
   };
 }
 
@@ -391,7 +429,6 @@ function handleSaveTrial_(data) {
   const levelNum = normalizeLevel_(data.level);
   if (!levelNum) return { ok: false, message: 'Invalid level (must be 1–4).' };
 
-  // Enforce 1 OTP = 1 Level
   if (sess.boundLevel && sess.boundLevel !== levelNum) {
     return {
       ok: false,
@@ -409,11 +446,9 @@ function handleSaveTrial_(data) {
   if (lvlInfo.submitted) {
     return { ok: false, locked: true, message: `Level ${levelNum} is already submitted (1 submit per level).` };
   }
-
   if (lvlInfo.trialsCompleted >= TRIALS_PER_LEVEL) {
     return { ok: false, message: `All 3 trials for Level ${levelNum} are already recorded. Submit Level ${levelNum}.` };
   }
-
   if (!data.isPerfect) {
     return { ok: false, message: 'Trial must achieve 100% before saving.' };
   }
@@ -421,14 +456,11 @@ function handleSaveTrial_(data) {
   const range    = LEVEL_TABLE_RANGES[levelNum];
   const tableNum = Number(data.tableNum || 0);
   if (tableNum < range.startTable || tableNum > range.endTable) {
-    return {
-      ok: false,
-      message: `Level ${levelNum} only allows ${range.label} (received Table ${tableNum}).`
-    };
+    return { ok: false, message: `Level ${levelNum} only allows ${range.label} (received Table ${tableNum}).` };
   }
 
-  const limitSec = getLevelLimitSec_(levelNum);
-  const usedSec  = Math.min(limitSec, Math.max(0, parseHmsToSec_(data.usedTime)));
+  const limitSec  = getLevelLimitSec_(levelNum);
+  const usedSec   = Math.min(limitSec, Math.max(0, parseHmsToSec_(data.usedTime)));
   const nextTrial = lvlInfo.trialsCompleted + 1;
 
   const scoreSheet = getOrCreateSheet_(SHEET_SCORES, TRIAL_HEADERS);
@@ -472,6 +504,7 @@ function handleSaveTrial_(data) {
     readyToSubmit: updatedLvl.trialsCompleted >= TRIALS_PER_LEVEL,
     boundLevel: levelNum,
     progress: updatedProgress,
+    levelStats: buildLevelSubmissionStats_(),
     message: `Level ${levelNum} — Trial ${nextTrial}/${TRIALS_PER_LEVEL} saved.`
   };
 }
@@ -499,7 +532,6 @@ function handleSubmitLevel_(data) {
   if (lvlInfo.submitted) {
     return { ok: false, locked: true, message: `Level ${levelNum} has already been submitted.` };
   }
-
   if (lvlInfo.trialsCompleted < TRIALS_PER_LEVEL) {
     return {
       ok: false,
@@ -524,7 +556,6 @@ function handleSubmitLevel_(data) {
     status: 'SUBMITTED'
   });
 
-  // 1 OTP = 1 Level: close out this OTP immediately after its level is submitted
   sess.otpSheet.getRange(sess.rowIndex, 6).setValue('COMPLETED');
 
   const updatedProgress = buildSessionProgress_(email, token);
@@ -535,12 +566,17 @@ function handleSubmitLevel_(data) {
     submitted: true,
     otpCompleted: true,
     progress: updatedProgress,
+    levelStats: buildLevelSubmissionStats_(),
     message: `Level ${levelNum} submitted! Request a new OTP for your next level.`
   };
 }
 
 function parseHmsToSec_(hms) {
   const str = String(hms || '').trim();
+  const colonHmsMatch = str.match(/^(\d+):(\d{2}):(\d{2})$/);
+  if (colonHmsMatch) {
+    return Number(colonHmsMatch[1]) * 3600 + Number(colonHmsMatch[2]) * 60 + Number(colonHmsMatch[3]);
+  }
   const hmsMatch = str.match(/^(\d+)h:(\d+)m:(\d+)s$/);
   if (hmsMatch) {
     return Number(hmsMatch[1]) * 3600 + Number(hmsMatch[2]) * 60 + Number(hmsMatch[3]);
@@ -558,7 +594,7 @@ function formatSecToHms_(sec) {
   const h = String(Math.floor(sTotal / 3600)).padStart(2, '0');
   const m = String(Math.floor((sTotal % 3600) / 60)).padStart(2, '0');
   const s = String(sTotal % 60).padStart(2, '0');
-  return `${h}h:${m}m:${s}s`;
+  return `${h}:${m}:${s}`;
 }
 
 function jsonResponse_(obj) {
