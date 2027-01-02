@@ -314,13 +314,37 @@
     .columns-grid {
       display: grid;
       grid-template-columns: 1fr;
+      grid-template-rows: auto 1fr;
       max-width: 1150px;
       width: 100%;
       margin: 0 auto;
-      gap: 10px;
+      gap: 8px;
       height: 100%;
       min-height: 0;
     }
+    .level-stats-bar {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      background: var(--panel);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 14px;
+      padding: 8px 12px;
+    }
+    .lvl-stat-box {
+      background: var(--bg);
+      border-radius: 10px;
+      padding: 6px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      font-variant-numeric: tabular-nums;
+    }
+    .lvl-stat-lbl { font-size: 0.78rem; color: var(--muted); font-weight: 700; white-space: nowrap; }
+    .lvl-stat-val { font-size: 0.92rem; color: var(--accent); font-weight: 900; white-space: nowrap; }
+
     .col-card {
       background: var(--panel);
       border-radius: 19px;
@@ -438,13 +462,19 @@
       background: #0b1120;
       border-radius: 14px;
       border: 1px dashed rgba(255, 255, 255, 0.15);
-      padding: 10px 12px;
+      padding: 12px 14px;
       display: flex;
       flex-direction: column;
       align-items: flex-start;
       justify-content: flex-start;
-      gap: 5px;
+      gap: 6px;
       overflow: hidden;
+    }
+    .obj-row-tag {
+      font-size: 0.92rem;
+      font-weight: 800;
+      color: var(--warn);
+      margin-bottom: 4px;
     }
     .obj-grid-wrap { display: flex; align-items: flex-end; gap: 10px; width: 100%; }
     .obj-left-label {
@@ -477,7 +507,7 @@
     }
 
     @media (max-width: 720px) {
-      .levels-grid { grid-template-columns: 1fr; }
+      .levels-grid, .level-stats-bar { grid-template-columns: 1fr 1fr; }
       html, body { overflow-y: auto; }
       .app { height: auto; min-height: 100vh; grid-template-rows: auto 1fr; }
       .topbar { flex-wrap: wrap; height: auto; padding: 8px; }
@@ -593,6 +623,7 @@
   let optKey = true;
   let session = null;
   let serverProgress = {};
+  let levelStats = {};
   let currentView = 'auth';
 
   let currentLevel = 1;
@@ -766,6 +797,37 @@
     return `${h}:${m}:${s}`;
   }
 
+  function applyStatsPayload(data) {
+    if (!data) return;
+    if (data.levelStats && typeof data.levelStats === 'object') {
+      levelStats = Object.assign({}, levelStats, data.levelStats);
+    } else if (data.stats && typeof data.stats === 'object') {
+      levelStats = Object.assign({}, levelStats, data.stats);
+    }
+  }
+
+  function formatStatTime(val) {
+    if (val === null || val === undefined || val === '') return '--:--:--';
+    if (typeof val === 'number' && Number.isFinite(val)) return formatSecToHms(val);
+    const str = String(val).trim();
+    if (/^\d+$/.test(str)) return formatSecToHms(Number(str));
+    return str;
+  }
+
+  function getLevelSubmissionStats(lvl) {
+    const raw = levelStats[lvl] || levelStats[String(lvl)] || {};
+    const users = Number(raw.usersCount ?? raw.users ?? raw.submissionsCount ?? 0) || 0;
+    const avgRaw = raw.avgSec ?? raw.avgTimeSec ?? raw.avgTime ?? '';
+    const minRaw = raw.minSec ?? raw.lowestSec ?? raw.lowestTime ?? '';
+    const maxRaw = raw.maxSec ?? raw.highestSec ?? raw.highestTime ?? '';
+    return {
+      users,
+      avg: formatStatTime(avgRaw),
+      lowest: formatStatTime(minRaw),
+      highest: formatStatTime(maxRaw)
+    };
+  }
+
   // --- Views & Auth ---
   function setView(view) {
     currentView = view;
@@ -799,6 +861,7 @@
     localStorage.removeItem(SESSION_KEY);
     session = null;
     serverProgress = {};
+    levelStats = {};
     setView('auth');
     backToEmail();
   }
@@ -837,6 +900,7 @@
       if (data.ok) {
         saveSession({ name: data.name, email: data.email, sessionToken: data.sessionToken, expiresAt: data.expiresAt });
         serverProgress = data.progress || {};
+        applyStatsPayload(data);
         openLobbyView();
       } else showMsg('authMsg', data.message || 'Invalid OTP.', 'err');
     } catch (e) { showMsg('authMsg', e.message, 'err'); }
@@ -865,7 +929,9 @@
         return;
       }
       serverProgress = data.progress || {};
+      applyStatsPayload(data);
       renderLobby();
+      if (currentView === 'game') renderBoard();
     } catch (e) {}
   }
 
@@ -1011,9 +1077,24 @@
     btn.classList.toggle('submit-ready', !levelSubmitted && trialsCompletedInLevel >= REQUIRED_TRIALS);
   }
 
+  function renderLevelStatsBar() {
+    const st = getLevelSubmissionStats(currentLevel);
+    const bar = document.createElement('section');
+    bar.className = 'level-stats-bar';
+    bar.innerHTML = `
+      <div class="lvl-stat-box"><span class="lvl-stat-lbl">${lang === 'en' ? 'Users' : 'பயனர்கள்'}</span><span class="lvl-stat-val">${st.users}</span></div>
+      <div class="lvl-stat-box"><span class="lvl-stat-lbl">${lang === 'en' ? 'Avg / Sub' : 'சராசரி'}</span><span class="lvl-stat-val">${st.avg}</span></div>
+      <div class="lvl-stat-box"><span class="lvl-stat-lbl">${lang === 'en' ? 'Lowest' : 'குறைந்த'}</span><span class="lvl-stat-val">${st.lowest}</span></div>
+      <div class="lvl-stat-box"><span class="lvl-stat-lbl">${lang === 'en' ? 'Highest' : 'அதிக'}</span><span class="lvl-stat-val">${st.highest}</span></div>
+    `;
+    return bar;
+  }
+
   function renderBoard() {
     const grid = document.getElementById('gameView');
     grid.innerHTML = '';
+    grid.appendChild(renderLevelStatsBar());
+
     document.getElementById('lblStatus').textContent = levelSubmitted
       ? `✓ L${currentLevel}`
       : `Col ${activeCol + 1} • T ${trialsCompletedInLevel}/${REQUIRED_TRIALS}`;
@@ -1110,11 +1191,14 @@
     updateObjectsPanel(cIdx, col.start + activeRowIdx);
   }
 
+  // Dots strictly for the current active row inside the 6-row column window
   function updateObjectsPanel(cIdx, multiplier) {
     const panel = document.getElementById(`obj-${cIdx}`);
     if (!panel) return;
-    panel.innerHTML = '';
+    const clampedRow = Math.max(0, Math.min(ROWS_PER_COL - 1, activeRowIdx));
     const groupsToShow = Math.min(multiplier, 10);
+    panel.innerHTML = `<div class="obj-row-tag">${lang === 'en' ? 'Current Row' : 'நடப்பு வரிசை'} ${clampedRow + 1}/${ROWS_PER_COL}: ${multiplier} × ${selectedTable}</div>`;
+
     const wrap = document.createElement('div');
     wrap.className = 'obj-grid-wrap';
     const leftLbl = document.createElement('div');
@@ -1122,6 +1206,7 @@
     leftLbl.textContent = multiplier;
     const rowsCol = document.createElement('div');
     rowsCol.className = 'obj-rows-col';
+
     for (let g = 0; g < groupsToShow; g++) {
       const row = document.createElement('div');
       row.className = 'obj-row';
@@ -1140,6 +1225,7 @@
       }
       rowsCol.appendChild(row);
     }
+
     wrap.appendChild(leftLbl);
     wrap.appendChild(rowsCol);
     panel.appendChild(wrap);
@@ -1268,6 +1354,7 @@
       });
       if (res.ok) {
         if (res.progress) serverProgress = res.progress;
+        applyStatsPayload(res);
         trialsCompletedInLevel = Number(res.trialsInLevel || trialsCompletedInLevel + 1);
         syncMessage = res.message || `Trial ${trialsCompletedInLevel}/3 saved.`;
       }
@@ -1294,6 +1381,7 @@
       });
       if (res.ok) {
         if (res.progress) serverProgress = res.progress;
+        applyStatsPayload(res);
         levelSubmitted = true;
         stopTimer();
         stopRecognitionCompletely();
@@ -1306,9 +1394,9 @@
     }
   }
 
-  // --- Speech Recognition + Phonetic / Misheard Recovery ---
+  // --- Speech Recognition + Zero Aliases (cyber, zero, jero, sero -> 0) ---
   const ZERO_SET = new Set([
-    'zero', 'hero', 'oh', 'o', 'cyber', 'cipher', 'siber', 'cypher',
+    'zero', 'jero', 'sero', 'cyber', 'cipher', 'siber', 'cypher', 'hero', 'oh', 'o',
     'பூஜ்யம்', 'பூஜ்ஜியம்', 'பூச்சியம்', 'சுழி',
     'शून्य', 'సున్నా', 'ಶೂನ್ಯ', 'പൂജ്യം'
   ]);
