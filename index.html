@@ -755,7 +755,7 @@
   let timerInterval = null;
   let timeExpired = false;
 
-  // Welcome Banner, TTS Read & 5s Countdown State
+  // Welcome Banner, TTS Read & Blinking Start Gate State
   let welcomeCountdownSec = 0;
   let welcomeCountdownTimer = null;
   let welcomeGateActive = false;
@@ -818,8 +818,8 @@
 
     if (marqueeEl) marqueeEl.textContent = getWelcomeText();
     if (cdEl) {
-      if (welcomeGateActive && welcomeCountdownSec > 0) {
-        cdEl.textContent = lang === 'en' ? `Starting in ${welcomeCountdownSec}s` : `${welcomeCountdownSec} வினாடியில் தொடங்கும்`;
+      if (welcomeGateActive) {
+        cdEl.textContent = lang === 'en' ? 'Tap Start' : 'தட்டவும்';
         cdEl.classList.remove('hidden');
       } else {
         cdEl.textContent = lang === 'en' ? 'Ready' : 'தயார்';
@@ -828,7 +828,8 @@
     }
     if (skipBtn) {
       skipBtn.classList.toggle('hidden', !welcomeGateActive);
-      skipBtn.textContent = lang === 'en' ? 'Start Now' : 'இப்போது தொடங்கு';
+      skipBtn.classList.toggle('mr-blink-start', welcomeGateActive);
+      skipBtn.textContent = lang === 'en' ? '▶ Start' : '▶ தொடங்கு';
     }
     if (testBtn) {
       testBtn.textContent = micTestActive
@@ -933,17 +934,8 @@
     if (levelSubmitted || timeExpired || trialsCompletedInLevel >= REQUIRED_TRIALS) return;
 
     welcomeGateActive = true;
-    welcomeCountdownSec = 5;
+    welcomeCountdownSec = 0;
     updateWelcomeBarUI();
-
-    welcomeCountdownTimer = setInterval(() => {
-      welcomeCountdownSec--;
-      if (welcomeCountdownSec <= 0) {
-        finishWelcomeCountdown();
-      } else {
-        updateWelcomeBarUI();
-      }
-    }, 1000);
   }
 
   function finishWelcomeCountdown() {
@@ -1433,7 +1425,7 @@
     if (!document.getElementById('mrWelcomeStyle')) {
       const st = document.createElement('style');
       st.id = 'mrWelcomeStyle';
-      st.textContent = '@keyframes mrScrollText{0%{transform:translateX(0)}100%{transform:translateX(-200%)}}';
+      st.textContent = '@keyframes mrScrollText{0%{transform:translateX(0)}100%{transform:translateX(-200%)}}@keyframes mrBlinkStart{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.25;transform:scale(1.04)}}.mr-blink-start{animation:mrBlinkStart 1s ease-in-out infinite;}';
       document.head.appendChild(st);
     }
 
@@ -1456,12 +1448,13 @@
 
     const cdBadge = document.createElement('span');
     cdBadge.id = 'welcomeCountdownBadge';
-    cdBadge.style.cssText = 'padding:3px 8px;border-radius:999px;background:#f59e0b;color:#0f172a;font-weight:700;font-size:11px;flex-shrink:0;';
+    cdBadge.style.cssText = 'padding:3px 8px;border-radius:999px;background:#f59e0b;color:#0f172a;font-weight:700;font-size:11px;flex-shrink:0;cursor:pointer;';
+    cdBadge.onclick = () => { if (welcomeGateActive) finishWelcomeCountdown(); };
 
     const btnSkip = document.createElement('button');
     btnSkip.type = 'button';
     btnSkip.id = 'btnSkipCountdown';
-    btnSkip.style.cssText = 'padding:4px 8px;border-radius:6px;border:1px solid #fbbf24;background:#fef3c7;color:#0f172a;font-weight:700;cursor:pointer;font-size:11px;flex-shrink:0;';
+    btnSkip.style.cssText = 'padding:4px 10px;border-radius:6px;border:1px solid #fbbf24;background:#22c55e;color:#0f172a;font-weight:800;cursor:pointer;font-size:11px;flex-shrink:0;';
     btnSkip.onclick = finishWelcomeCountdown;
 
     bar.appendChild(marqueeWrap);
