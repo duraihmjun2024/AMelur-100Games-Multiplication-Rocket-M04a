@@ -782,6 +782,65 @@
   let voiceLockedRowKey = '';
   let voiceAcceptUntil = 0;
   const clearTimers = new Map();
+  const kbFallbackTimers = new Map();
+
+  function clearFallbackTimer(key) {
+    if (kbFallbackTimers.has(key)) {
+      clearTimeout(kbFallbackTimers.get(key));
+      kbFallbackTimers.delete(key);
+    }
+  }
+
+  function clearAllFallbackTimers() {
+    kbFallbackTimers.forEach(t => clearTimeout(t));
+    kbFallbackTimers.clear();
+  }
+
+  function enableKeyMicFallbackForRow(cIdx, r, shouldFocus = false) {
+    const state = colState[cIdx];
+    if (!state || state.voiceStatus[r] === 'correct') return;
+    clearFallbackTimer(rowKey(cIdx, r));
+    state.kbFallbackRow[r] = true;
+    renderBoard();
+    if (shouldFocus) {
+      const sameBox = document.getElementById(`vinp-${cIdx}-${r}`);
+      if (sameBox) {
+        sameBox.disabled = false;
+        sameBox.type = 'number';
+        sameBox.inputMode = 'numeric';
+        sameBox.readOnly = false;
+        sameBox.removeAttribute('readonly');
+        sameBox.placeholder = lang === 'en' ? 'Key/Mic' : 'விசை/குரல்';
+        sameBox.focus();
+        if (isTouchOnlyDevice()) {
+          try { sameBox.click(); } catch (e) {}
+        }
+      }
+    }
+  }
+
+  function armOneSecFallbackForCurrentRow() {
+    clearAllFallbackTimers();
+    if (!optStt || currentView !== 'game' || levelSubmitted || timeExpired || welcomeGateActive || micTestActive || rowTransitioning) return;
+    const cIdx = activeCol;
+    const r = activeRowIdx;
+    const state = colState[cIdx];
+    if (!state || state.voiceStatus[r] === 'correct' || state.kbFallbackRow[r]) return;
+    if (optKey && state.status[r] !== 'correct') return;
+
+    const key = rowKey(cIdx, r);
+    const timer = setTimeout(() => {
+      kbFallbackTimers.delete(key);
+      if (currentView !== 'game' || levelSubmitted || timeExpired || welcomeGateActive || rowTransitioning) return;
+      if (activeCol !== cIdx || activeRowIdx !== r) return;
+      const curState = colState[cIdx];
+      if (!curState || curState.voiceStatus[r] === 'correct' || curState.kbFallbackRow[r]) return;
+      const activeEl = document.activeElement;
+      const shouldFocus = activeEl && (activeEl.id === `vinp-${cIdx}-${r}` || activeEl.id === `inp-${cIdx}-${r}`);
+      enableKeyMicFallbackForRow(cIdx, r, shouldFocus);
+    }, 1000);
+    kbFallbackTimers.set(key, timer);
+  }
 
   function getWelcomeText() {
     const cfg = LEVEL_CONFIG[currentLevel] || LEVEL_CONFIG[1];
@@ -962,6 +1021,7 @@
   function clearAllRowTimers() {
     clearTimers.forEach(t => clearTimeout(t));
     clearTimers.clear();
+    clearAllFallbackTimers();
   }
 
   function clearVoiceMemory(clearChip = true) {
@@ -1068,6 +1128,7 @@
     } else {
       stopWelcomeCountdown();
       stopMicTest();
+      clearAllFallbackTimers();
       document.getElementById('uiTitle').textContent = lang === 'en'
         ? 'Multiplication Rocket'
         : 'பெருக்கல் ராக்கெட்';
@@ -1313,6 +1374,7 @@
       micEnabled = false;
       autoMicDesired = false;
       ttsMutedMic = false;
+      clearAllFallbackTimers();
       stopRecognitionForTts();
     } else if (which === 'stt' && optStt && currentView === 'game' && !levelSubmitted && !welcomeGateActive) {
       startContinuousMic();
@@ -1346,6 +1408,7 @@
         timeExpired = true;
         stopTimer();
         stopWelcomeCountdown();
+        clearAllFallbackTimers();
         stopRecognitionForTts();
         syncMessage = lang === 'en'
           ? '30-minute level time reached. Request a new OTP for this level.'
@@ -1617,7 +1680,10 @@
               highlightCurrentRow();
               updateObjectsPanel(cIdx, multiplier);
             }
-            if (!rowFallback) startContinuousMic();
+            if (!rowFallback) {
+              startContinuousMic();
+              armOneSecFallbackForCurrentRow();
+            }
           }
         });
         inputsWrap.appendChild(voiceInput);
@@ -1792,6 +1858,8 @@
         voiceInp.readOnly = false;
         voiceInp.removeAttribute('readonly');
         voiceInp.placeholder = lang === 'en' ? 'Key/Mic' : 'விசை/குரல்';
+      } else {
+        armOneSecFallbackForCurrentRow();
       }
       voiceInp.focus({ preventScroll: true });
     }
@@ -1829,6 +1897,7 @@
 
     if (Number(trimmed) === correct) {
       clearRowTimer(key);
+      clearFallbackTimer(key);
       const ansStr = String(correct);
 
       if (isVoice) {
@@ -1879,6 +1948,7 @@
           voiceInp.disabled = false;
           voiceInp.focus({ preventScroll: true });
           if (!micEnabled && !micTestActive) startContinuousMic();
+          armOneSecFallbackForCurrentRow();
         }
         syncMicReadyVisuals();
         return;
@@ -1926,21 +1996,7 @@
         if (voiceInp) voiceInp.value = '';
         clearVoiceMemory(true);
         if (state.voiceFailCount[r] >= 1) {
-          state.kbFallbackRow[r] = true;
-          renderBoard();
-          const sameBox = document.getElementById(`vinp-${cIdx}-${r}`);
-          if (sameBox) {
-            sameBox.disabled = false;
-            sameBox.type = 'number';
-            sameBox.inputMode = 'numeric';
-            sameBox.readOnly = false;
-            sameBox.removeAttribute('readonly');
-            sameBox.placeholder = lang === 'en' ? 'Key/Mic' : 'விசை/குரல்';
-            sameBox.focus();
-            if (isTouchOnlyDevice()) {
-              try { sameBox.click(); } catch (e) {}
-            }
-          }
+          enableKeyMicFallbackForRow(cIdx, r, true);
           return;
         }
       } else {
@@ -2059,6 +2115,7 @@
         levelSubmitted = true;
         stopTimer();
         stopWelcomeCountdown();
+        clearAllFallbackTimers();
         stopRecognitionForTts();
         syncMessage = lang === 'en' ? `Level ${currentLevel} submitted (Locked)!` : `நிலை ${currentLevel} சமர்ப்பிக்கப்பட்டது!`;
         playSuccess();
@@ -2216,6 +2273,7 @@
       micEnabled = true;
       autoMicDesired = true;
       updateMicButtonUI();
+      armOneSecFallbackForCurrentRow();
       if (!micRunning) { try { recognition.start(); } catch (e) {} }
       return;
     }
@@ -2234,7 +2292,11 @@
     autoMicDesired = true;
     updateMicButtonUI();
 
-    rec.onstart = () => { micRunning = true; syncMicReadyVisuals(); };
+    rec.onstart = () => {
+      micRunning = true;
+      syncMicReadyVisuals();
+      armOneSecFallbackForCurrentRow();
+    };
     rec.onresult = (event) => {
       if (ttsMutedMic || isTtsSpeaking || (window.speechSynthesis && window.speechSynthesis.speaking)) return;
       if (currentView !== 'game' || levelSubmitted || timeExpired || welcomeGateActive || micTestActive || rowTransitioning) return;
@@ -2296,6 +2358,8 @@
         autoMicDesired = false;
         ttsMutedMic = false;
         updateMicButtonUI();
+      } else if (currentView === 'game' && !levelSubmitted && !timeExpired && !welcomeGateActive) {
+        enableKeyMicFallbackForRow(activeCol, activeRowIdx, true);
       }
     };
 
@@ -2314,6 +2378,7 @@
       micEnabled = false;
       autoMicDesired = false;
       ttsMutedMic = false;
+      clearAllFallbackTimers();
       clearVoiceMemory(true);
       if (ttsResumeTimer) { clearTimeout(ttsResumeTimer); ttsResumeTimer = null; }
       if (ttsWatchdogTimer) { clearTimeout(ttsWatchdogTimer); ttsWatchdogTimer = null; }
@@ -2355,6 +2420,7 @@
     ttsMutedMic = micEnabled;
     ttsSpeakingUntil = Date.now() + 400;
     if (ttsResumeTimer) { clearTimeout(ttsResumeTimer); ttsResumeTimer = null; }
+    clearAllFallbackTimers();
     stopRecognitionForTts();
     syncMicReadyVisuals();
   }
