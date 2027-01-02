@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Multiplication Rocket — 4 Levels (OTP v28)</title>
+  <title>Multiplication Rocket — 4 Levels (OTP v29)</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -515,26 +515,26 @@
     /* Floating numeric keyboard in game area (bottom-right) */
     .floating-kb {
       position: fixed;
-      right: 16px;
-      bottom: 58px;
+      right: 14px;
+      bottom: 52px;
       z-index: 900;
       background: rgba(15, 23, 42, 0.96);
       border: 2px solid var(--accent);
-      border-radius: 16px;
-      padding: 10px;
-      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+      border-radius: 12px;
+      padding: 8px;
+      box-shadow: 0 10px 22px rgba(0, 0, 0, 0.55);
       display: grid;
-      grid-template-columns: repeat(3, 56px);
-      gap: 6px;
+      grid-template-columns: repeat(3, 42px);
+      gap: 5px;
       backdrop-filter: blur(6px);
     }
     .kb-btn {
-      height: 48px;
+      height: 36px;
       border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 10px;
+      border-radius: 8px;
       background: var(--panel-light);
       color: var(--text);
-      font-size: 1.25rem;
+      font-size: 0.95rem;
       font-weight: 800;
       cursor: pointer;
       display: flex;
@@ -556,7 +556,7 @@
       background: var(--success);
       border-color: var(--success);
       color: #052e16;
-      font-size: 1.1rem;
+      font-size: 0.85rem;
     }
     .kb-btn.kb-wide {
       grid-column: span 2;
@@ -669,7 +669,7 @@
 
 <script>
   const API_URL = 'https://script.google.com/macros/s/AKfycbz1NZ8ERJ2NEyLBX8X6pZNrf494LTJzIfC21GdOOr-0iPS3LlBHEjqRswrWoCTgPKEz/exec';
-  const SESSION_KEY = 'mr_otp_session_v28';
+  const SESSION_KEY = 'mr_otp_session_v29';
   const LEVEL_PLAY_LIMIT_SEC = 30 * 60;
   const VOICE_EXTRA_DELAY_MS = 0;
   const MIC_TO_KEY_FALLBACK_MS = 2000;
@@ -728,6 +728,9 @@
   let syncMessage = '';
   let rowTransitioning = false;
   let voiceLockedRowKey = '';
+  let voiceMinResultIndex = 0;
+  let voiceLastCommittedRow = '';
+  let voiceIgnorePrevValue = '';
   let voiceCommitTimer = null;
   let micFallbackTimer = null;
   let micBoxKbAllowedRowKey = '';
@@ -1712,20 +1715,12 @@
     rec.lang = targetLang;
     recognition = rec;
 
-    rec.onstart = () => { micRunning = true; renderBoard(); };
+    rec.onstart = () => { micRunning = true; voiceMinResultIndex = 0; renderBoard(); };
     rec.onresult = (event) => {
       if (ttsMutedMic || isTtsSpeaking || rowTransitioning) return;
-      const latest = event.results[event.results.length - 1];
-      let transcript = latest[0].transcript.trim();
-      let spokenNum = '';
-      for (let i = 0; i < latest.length; i++) {
-        const alt = latest[i].transcript.trim();
-        const candidate = extractSpokenDigits(alt);
-        if (candidate !== '') { spokenNum = candidate; transcript = alt; break; }
-      }
-      lastVoiceText = spokenNum || transcript;
-      const chip = document.getElementById('activeVoiceChip');
-      if (chip && chip.lastElementChild) chip.lastElementChild.textContent = lastVoiceText;
+      const resIdx = event.results.length - 1;
+      if (resIdx < voiceMinResultIndex) return;
+      const latest = event.results[resIdx];
 
       const r = activeRowIdx;
       const curState = colState[activeCol];
@@ -1735,13 +1730,60 @@
       const key = rowKey(activeCol, r);
       if (voiceLockedRowKey === key) return;
 
+      const mult = COLUMNS[activeCol].start + r;
+      const correct = mult * selectedTable;
+      const correctStr = String(correct);
+
+      // Extract fresh number without concatenating previous row's answer (prevents 11, 12, 23 bugs!)
+      let transcript = latest[0].transcript.trim();
+      let spokenNum = '';
+
+      // 1. Check all alternatives directly
+      for (let i = 0; i < latest.length; i++) {
+        const alt = latest[i].transcript.trim();
+        const candidate = extractSpokenDigits(alt);
+        if (candidate === correctStr) {
+          spokenNum = candidate;
+          transcript = alt;
+          break;
+        }
+      }
+
+      // 2. If not exact match yet, check the LAST spoken word/number chunk separately
+      //    (handles continuous interim buffer like "1 2" or "2 3" -> takes "2" or "3")
+      if (spokenNum === '') {
+        for (let i = 0; i < latest.length; i++) {
+          const alt = latest[i].transcript.trim();
+          const parts = alt.split(/\s+/).filter(Boolean);
+          if (parts.length > 1) {
+            const tailCand = extractSpokenDigits(parts[parts.length - 1]);
+            if (tailCand === correctStr) {
+              spokenNum = tailCand;
+              transcript = parts[parts.length - 1];
+              break;
+            }
+          }
+          const wholeCand = extractSpokenDigits(alt);
+          if (wholeCand !== '' && spokenNum === '') {
+            spokenNum = wholeCand;
+            transcript = alt;
+          }
+        }
+      }
+
+      // 3. Guard against stale exact repeat of previous row's answer when current row needs a different value
+      if (spokenNum !== '' && spokenNum !== correctStr && voiceIgnorePrevValue !== '' && spokenNum === voiceIgnorePrevValue && !latest.isFinal) {
+        return;
+      }
+
+      lastVoiceText = spokenNum || transcript;
+      const chip = document.getElementById('activeVoiceChip');
+      if (chip && chip.lastElementChild) chip.lastElementChild.textContent = lastVoiceText;
+
       if (spokenNum === '') {
         if (latest.isFinal) scheduleMicToKeyFallback(activeCol, r);
         return;
       }
-
-      const mult = COLUMNS[activeCol].start + r;
-      const correct = mult * selectedTable;
 
       clearVoiceTimer();
       const commit = (val) => {
@@ -1750,9 +1792,12 @@
       };
 
       if (Number(spokenNum) === correct) {
-        // Rocket speed: instant commit on correct match (even interim!)
+        // Record result index so next row won't re-read this exact result chunk
+        voiceMinResultIndex = latest.isFinal ? resIdx + 1 : resIdx;
+        voiceIgnorePrevValue = correctStr;
         commit(spokenNum);
       } else if (latest.isFinal) {
+        voiceMinResultIndex = resIdx + 1;
         commit(spokenNum);
       }
     };
