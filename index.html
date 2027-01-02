@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Multiplication Rocket — 4 Levels (OTP v23)</title>
+  <title>Multiplication Rocket — 4 Levels (OTP v24)</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -445,6 +445,11 @@
       color: #0f172a;
       border-color: var(--mic-ready-border);
     }
+    .inline-input.voice-box.kb-fallback:not(:disabled) {
+      background: var(--ready-bg);
+      color: #0f172a;
+      border-color: var(--ready-border);
+    }
     .inline-input:focus,
     .eq-row.current .inline-input:not(:disabled):not(.voice-box) {
       background: var(--ready-bg);
@@ -592,10 +597,11 @@
 </div>
 
 <script>
-  const API_URL = 'https://script.google.com/macros/s/AKfycbwjbYC4BGT80XSHeAjLQCcoiF16NbPYfkZ97ayZ5zS8egDSQcL4bOKJBe3kMufgbjQo/exec';
-  const SESSION_KEY = 'mr_otp_session_v23';
+  const API_URL = 'https://script.google.com/macros/s/AKfycbz1NZ8ERJ2NEyLBX8X6pZNrf494LTJzIfC21GdOOr-0iPS3LlBHEjqRswrWoCTgPKEz/exec';
+  const SESSION_KEY = 'mr_otp_session_v24';
   const LEVEL_PLAY_LIMIT_SEC = 30 * 60;
   const VOICE_EXTRA_DELAY_MS = 1000;
+  const MIC_TO_KEY_FALLBACK_MS = 2000;
 
   const LEVEL_CONFIG = {
     1: { level: 1, tables: [1, 2, 3, 4, 5],     range: '1–5' },
@@ -652,6 +658,8 @@
   let rowTransitioning = false;
   let voiceLockedRowKey = '';
   let voiceCommitTimer = null;
+  let micFallbackTimer = null;
+  let micBoxKbAllowedRowKey = '';
   let cachedVoices = [];
 
   // Silent rocket-speed sound hooks
@@ -748,14 +756,47 @@
   function clearVoiceTimer() {
     if (voiceCommitTimer) { clearTimeout(voiceCommitTimer); voiceCommitTimer = null; }
   }
+  function clearMicFallbackTimer() {
+    if (micFallbackTimer) { clearTimeout(micFallbackTimer); micFallbackTimer = null; }
+  }
   function clearVoiceMemory(clearChip = true) {
     clearVoiceTimer();
+    clearMicFallbackTimer();
     lastVoiceText = '';
     voiceLockedRowKey = '';
+    micBoxKbAllowedRowKey = '';
     if (clearChip) {
       const chip = document.getElementById('activeVoiceChip');
       if (chip && chip.lastElementChild) chip.lastElementChild.textContent = '';
     }
+  }
+  function scheduleMicToKeyFallback(cIdx, r) {
+    clearMicFallbackTimer();
+    if (!optStt || levelSubmitted || timeExpired || rowTransitioning) return;
+    const state = colState[cIdx];
+    if (!state || state.voiceStatus[r] === 'correct') return;
+    const targetKey = rowKey(cIdx, r);
+    if (micBoxKbAllowedRowKey === targetKey) return;
+    micFallbackTimer = setTimeout(() => {
+      if (currentView !== 'game' || levelSubmitted || timeExpired || rowTransitioning) return;
+      if (cIdx !== activeCol || r !== activeRowIdx) return;
+      const st = colState[cIdx];
+      if (!st || st.voiceStatus[r] === 'correct') return;
+      micBoxKbAllowedRowKey = targetKey;
+      const vInp = document.getElementById(`vinp-${cIdx}-${r}`);
+      if (vInp && !vInp.disabled) {
+        vInp.readOnly = false;
+        vInp.inputMode = 'numeric';
+        vInp.placeholder = 'Mic/Key';
+        vInp.classList.remove('mic-ready');
+        vInp.classList.add('kb-fallback');
+        vInp.focus({ preventScroll: true });
+      }
+      const chip = document.getElementById('activeVoiceChip');
+      if (chip && chip.firstElementChild) {
+        chip.firstElementChild.textContent = lang === 'en' ? '⌨️ Mic box ready for Key or Voice' : '⌨️ மைக் பெட்டி: விசை/குரல் தயார்';
+      }
+    }, MIC_TO_KEY_FALLBACK_MS);
   }
   function showMsg(elId, text, type = 'info') {
     const el = document.getElementById(elId);
@@ -1130,6 +1171,7 @@
       const voiceDone = state.voiceStatus[r] === 'correct';
       const rowDone = (!optStt || voiceDone) && (!optKey || keyDone);
       const isCurrent = !locked && r === activeRowIdx && !rowDone;
+      const allowMicKb = isCurrent && micBoxKbAllowedRowKey === rowKey(cIdx, r);
 
       const rowDiv = document.createElement('div');
       rowDiv.className = 'eq-row' + (isCurrent ? ' current' : '') + (rowDone ? ' correct' : '');
@@ -1159,13 +1201,31 @@
       if (optStt) {
         const voiceInput = document.createElement('input');
         voiceInput.type = 'text';
-        voiceInput.inputMode = 'none';
-        voiceInput.readOnly = true;
-        voiceInput.className = 'inline-input voice-box' + (voiceDone ? ' box-done' : '') + (isCurrent && micRunning && !ttsMutedMic ? ' mic-ready' : '');
+        voiceInput.inputMode = allowMicKb ? 'numeric' : 'none';
+        voiceInput.readOnly = !allowMicKb;
+        voiceInput.className = 'inline-input voice-box'
+          + (voiceDone ? ' box-done' : '')
+          + (isCurrent && micRunning && !ttsMutedMic && !allowMicKb ? ' mic-ready' : '')
+          + (allowMicKb ? ' kb-fallback' : '');
         voiceInput.id = `vinp-${cIdx}-${r}`;
-        voiceInput.placeholder = 'Mic';
+        voiceInput.placeholder = allowMicKb ? 'Mic/Key' : 'Mic';
         voiceInput.value = state.voiceAnswers[r];
         voiceInput.disabled = locked || voiceDone || r !== activeRowIdx;
+        voiceInput.addEventListener('input', e => {
+          if (micBoxKbAllowedRowKey === rowKey(cIdx, r)) {
+            handleInputValue(cIdx, r, multiplier, e.target.value, false, 'voice_key');
+          }
+        });
+        voiceInput.addEventListener('change', e => {
+          if (micBoxKbAllowedRowKey === rowKey(cIdx, r)) {
+            handleInputValue(cIdx, r, multiplier, e.target.value, true, 'voice_key');
+          }
+        });
+        voiceInput.addEventListener('keydown', e => {
+          if (e.key === 'Enter' && micBoxKbAllowedRowKey === rowKey(cIdx, r)) {
+            handleInputValue(cIdx, r, multiplier, e.target.value, true, 'voice_key');
+          }
+        });
         inputsWrap.appendChild(voiceInput);
       }
 
@@ -1184,14 +1244,16 @@
     const chip = document.createElement('div');
     chip.className = 'voice-chip';
     chip.id = 'activeVoiceChip';
-    chip.innerHTML = `<span>🎤 ${micRunning && !ttsMutedMic ? `Listening (${sttLang})` : 'Mic'}</span><span>${lastVoiceText}</span>`;
+    const chipLabel = (micBoxKbAllowedRowKey === rowKey(cIdx, activeRowIdx))
+      ? (lang === 'en' ? '⌨️ Mic box ready for Key or Voice' : '⌨️ மைக் பெட்டி: விசை/குரல் தயார்')
+      : `🎤 ${micRunning && !ttsMutedMic ? `Listening (${sttLang})` : 'Mic'}`;
+    chip.innerHTML = `<span>${chipLabel}</span><span>${lastVoiceText}</span>`;
     card.appendChild(chip);
 
     grid.appendChild(card);
     updateObjectsPanel(cIdx, col.start + activeRowIdx);
   }
 
-  // Dots strictly for the current active row inside the 6-row column window
   function updateObjectsPanel(cIdx, multiplier) {
     const panel = document.getElementById(`obj-${cIdx}`);
     if (!panel) return;
@@ -1249,18 +1311,20 @@
     const trimmed = String(rawVal || '').trim();
     const correct = multiplier * selectedTable;
     const expectedStr = String(correct);
+    const isVoiceSide = (source === 'voice' || source === 'voice_key');
 
     if (source === 'voice' && voiceLockedRowKey === key) return;
 
-    if (source === 'voice') state.voiceAnswers[r] = trimmed;
+    if (isVoiceSide) state.voiceAnswers[r] = trimmed;
     else state.answers[r] = trimmed;
 
     if (!forceCheck && trimmed.length < expectedStr.length) return;
 
     if (Number(trimmed) === correct) {
       clearVoiceTimer();
+      clearMicFallbackTimer();
       const ansStr = String(correct);
-      if (source === 'voice') {
+      if (isVoiceSide) {
         state.voiceStatus[r] = 'correct';
         state.voiceAnswers[r] = ansStr;
         voiceLockedRowKey = key;
@@ -1303,8 +1367,12 @@
     } else if (source === 'voice') {
       state.voiceAnswers[r] = '';
       state.voiceStatus[r] = '';
-      clearVoiceMemory(true);
+      lastVoiceText = '';
+      scheduleMicToKeyFallback(cIdx, r);
       renderBoard();
+    } else if (source === 'voice_key') {
+      state.voiceAnswers[r] = '';
+      state.voiceStatus[r] = '';
     } else {
       state.answers[r] = '';
       state.status[r] = '';
@@ -1459,6 +1527,7 @@
   function stopRecognitionCompletely() {
     if (micRestartTimer) { clearTimeout(micRestartTimer); micRestartTimer = null; }
     clearVoiceTimer();
+    clearMicFallbackTimer();
     micRunning = false;
     if (recognition) {
       try { recognition.onstart = recognition.onresult = recognition.onend = recognition.onerror = null; recognition.abort(); } catch (e) {}
@@ -1478,7 +1547,10 @@
   function startContinuousMic(forceRestart = false) {
     if (!optStt || currentView !== 'game' || levelSubmitted || timeExpired) return;
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) return;
+    if (!SR) {
+      scheduleMicToKeyFallback(activeCol, activeRowIdx);
+      return;
+    }
     const targetLang = resolveSpeechLang(sttLang);
     if (recognition && !forceRestart) {
       recognition.lang = targetLang;
@@ -1509,13 +1581,17 @@
       lastVoiceText = spokenNum || transcript;
       const chip = document.getElementById('activeVoiceChip');
       if (chip && chip.lastElementChild) chip.lastElementChild.textContent = lastVoiceText;
-      if (spokenNum === '') return;
 
       const r = activeRowIdx;
       const curState = colState[activeCol];
       if (!curState || curState.voiceStatus[r] === 'correct') return;
       const key = rowKey(activeCol, r);
       if (voiceLockedRowKey === key) return;
+
+      if (spokenNum === '') {
+        if (latest.isFinal) scheduleMicToKeyFallback(activeCol, r);
+        return;
+      }
 
       const mult = COLUMNS[activeCol].start + r;
       const correct = mult * selectedTable;
@@ -1537,6 +1613,7 @@
     };
     rec.onerror = () => {
       micRunning = false;
+      scheduleMicToKeyFallback(activeCol, activeRowIdx);
       scheduleMicRestart(60);
     };
     try { rec.start(); } catch (e) { scheduleMicRestart(80); }
