@@ -796,6 +796,16 @@
     kbFallbackTimers.clear();
   }
 
+  function applyKeyMicFontSize(el, enabled) {
+    if (!el) return;
+    if (enabled) {
+      const basePx = parseFloat(window.getComputedStyle(el).fontSize) || 14;
+      el.style.fontSize = `${Math.max(10, basePx - 2)}px`;
+    } else {
+      el.style.fontSize = '';
+    }
+  }
+
   function enableKeyMicFallbackForRow(cIdx, r, shouldFocus = false) {
     const state = colState[cIdx];
     if (!state || state.voiceStatus[r] === 'correct') return;
@@ -811,6 +821,7 @@
         sameBox.readOnly = false;
         sameBox.removeAttribute('readonly');
         sameBox.placeholder = lang === 'en' ? 'Key/Mic' : 'விசை/குரல்';
+        applyKeyMicFontSize(sameBox, true);
         sameBox.focus();
         if (isTouchOnlyDevice()) {
           try { sameBox.click(); } catch (e) {}
@@ -819,7 +830,7 @@
     }
   }
 
-  function armOneSecFallbackForCurrentRow() {
+  function armTwoSecFallbackForCurrentRow() {
     clearAllFallbackTimers();
     if (!optStt || currentView !== 'game' || levelSubmitted || timeExpired || welcomeGateActive || micTestActive || rowTransitioning) return;
     const cIdx = activeCol;
@@ -838,7 +849,7 @@
       const activeEl = document.activeElement;
       const shouldFocus = activeEl && (activeEl.id === `vinp-${cIdx}-${r}` || activeEl.id === `inp-${cIdx}-${r}`);
       enableKeyMicFallbackForRow(cIdx, r, shouldFocus);
-    }, 1000);
+    }, 2000);
     kbFallbackTimers.set(key, timer);
   }
 
@@ -1654,6 +1665,7 @@
         voiceInput.placeholder = rowFallback
           ? (lang === 'en' ? 'Key/Mic' : 'விசை/குரல்')
           : (lang === 'en' ? 'Mic' : 'குரல்');
+        if (rowFallback) voiceInput.style.fontSize = '11px';
         voiceInput.value = state.voiceAnswers[r];
         voiceInput.disabled = locked || voiceDone || r !== activeRowIdx || (!kbFilled && !rowFallback);
         voiceInput.setAttribute('onpaste', 'return false;');
@@ -1682,7 +1694,7 @@
             }
             if (!rowFallback) {
               startContinuousMic();
-              armOneSecFallbackForCurrentRow();
+              armTwoSecFallbackForCurrentRow();
             }
           }
         });
@@ -1858,8 +1870,9 @@
         voiceInp.readOnly = false;
         voiceInp.removeAttribute('readonly');
         voiceInp.placeholder = lang === 'en' ? 'Key/Mic' : 'விசை/குரல்';
+        applyKeyMicFontSize(voiceInp, true);
       } else {
-        armOneSecFallbackForCurrentRow();
+        armTwoSecFallbackForCurrentRow();
       }
       voiceInp.focus({ preventScroll: true });
     }
@@ -1948,7 +1961,7 @@
           voiceInp.disabled = false;
           voiceInp.focus({ preventScroll: true });
           if (!micEnabled && !micTestActive) startContinuousMic();
-          armOneSecFallbackForCurrentRow();
+          armTwoSecFallbackForCurrentRow();
         }
         syncMicReadyVisuals();
         return;
@@ -2273,7 +2286,7 @@
       micEnabled = true;
       autoMicDesired = true;
       updateMicButtonUI();
-      armOneSecFallbackForCurrentRow();
+      armTwoSecFallbackForCurrentRow();
       if (!micRunning) { try { recognition.start(); } catch (e) {} }
       return;
     }
@@ -2295,7 +2308,7 @@
     rec.onstart = () => {
       micRunning = true;
       syncMicReadyVisuals();
-      armOneSecFallbackForCurrentRow();
+      armTwoSecFallbackForCurrentRow();
     };
     rec.onresult = (event) => {
       if (ttsMutedMic || isTtsSpeaking || (window.speechSynthesis && window.speechSynthesis.speaking)) return;
