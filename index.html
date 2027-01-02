@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Multiplication Rocket — 4 Levels (OTP v25)</title>
+  <title>Multiplication Rocket — 4 Levels (OTP v26)</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -598,7 +598,7 @@
 
 <script>
   const API_URL = 'https://script.google.com/macros/s/AKfycbz1NZ8ERJ2NEyLBX8X6pZNrf494LTJzIfC21GdOOr-0iPS3LlBHEjqRswrWoCTgPKEz/exec';
-  const SESSION_KEY = 'mr_otp_session_v25';
+  const SESSION_KEY = 'mr_otp_session_v26';
   const LEVEL_PLAY_LIMIT_SEC = 30 * 60;
   const VOICE_EXTRA_DELAY_MS = 0;
   const MIC_TO_KEY_FALLBACK_MS = 2000;
@@ -1210,7 +1210,7 @@
         voiceInput.id = `vinp-${cIdx}-${r}`;
         voiceInput.placeholder = allowMicKb ? 'Mic/Key' : 'Mic';
         voiceInput.value = state.voiceAnswers[r];
-        voiceInput.disabled = locked || voiceDone || r !== activeRowIdx;
+        voiceInput.disabled = locked || voiceDone || r !== activeRowIdx || (optKey && !keyDone);
         voiceInput.addEventListener('input', e => {
           if (micBoxKbAllowedRowKey === rowKey(cIdx, r)) {
             handleInputValue(cIdx, r, multiplier, e.target.value, false, 'voice_key');
@@ -1298,8 +1298,11 @@
     clearVoiceMemory(true);
     const state = colState[activeCol];
     const keyInp = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
+    const voiceInp = document.getElementById(`vinp-${activeCol}-${activeRowIdx}`);
     if (optKey && state && state.status[activeRowIdx] !== 'correct' && keyInp && !keyInp.disabled) {
       keyInp.focus({ preventScroll: true });
+    } else if (optStt && state && state.voiceStatus[activeRowIdx] !== 'correct' && voiceInp && !voiceInp.disabled) {
+      voiceInp.focus({ preventScroll: true });
     }
     updateObjectsPanel(activeCol, COLUMNS[activeCol].start + activeRowIdx);
   }
@@ -1325,13 +1328,14 @@
       clearMicFallbackTimer();
       const ansStr = String(correct);
       if (isVoiceSide) {
+        // Strict order: if Key mode is active, Key box MUST be completed first
+        if (optKey && state.status[r] !== 'correct') {
+          state.voiceAnswers[r] = '';
+          return;
+        }
         state.voiceStatus[r] = 'correct';
         state.voiceAnswers[r] = ansStr;
         voiceLockedRowKey = key;
-        if (optKey && state.status[r] !== 'correct') {
-          state.status[r] = 'correct';
-          state.answers[r] = ansStr;
-        }
       } else {
         state.status[r] = 'correct';
         state.answers[r] = ansStr;
@@ -1600,6 +1604,8 @@
       const r = activeRowIdx;
       const curState = colState[activeCol];
       if (!curState || curState.voiceStatus[r] === 'correct') return;
+      // Strict order: wait for Key box to be solved before committing voice, while keeping mic hot!
+      if (optKey && curState.status[r] !== 'correct') return;
       const key = rowKey(activeCol, r);
       if (voiceLockedRowKey === key) return;
 
