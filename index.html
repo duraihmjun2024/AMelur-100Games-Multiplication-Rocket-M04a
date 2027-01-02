@@ -729,6 +729,8 @@
 
   // App State
   let lang = 'en';
+  let ttsLang = 'en-IN';
+  let sttLang = 'en-IN';
   let showDots = true;
   let optTts = false;
   let optStt = true;
@@ -783,6 +785,103 @@
   let voiceAcceptUntil = 0;
   const clearTimers = new Map();
   const kbFallbackTimers = new Map();
+
+  const COMMON_STT_LANGS = [
+    'en-IN', 'ta-IN', 'en-US', 'en-GB', 'hi-IN', 'te-IN', 'kn-IN', 'ml-IN'
+  ];
+
+  let cachedVoices = [];
+
+  function ensureTopBarVoiceSelectors() {
+    const host = document.getElementById('modeChecks') || document.querySelector('header');
+    if (!host) return;
+
+    if (!document.getElementById('ttsLangSelect')) {
+      const wrap = document.createElement('span');
+      wrap.style.cssText = 'display:inline-flex;align-items:center;gap:3px;font-size:11px;';
+      const lbl = document.createElement('label');
+      lbl.htmlFor = 'ttsLangSelect';
+      lbl.textContent = 'TTS:';
+      const sel = document.createElement('select');
+      sel.id = 'ttsLangSelect';
+      sel.style.cssText = 'padding:2px 4px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#e2e8f0;font-size:11px;';
+      sel.onchange = () => {
+        ttsLang = sel.value;
+      };
+      wrap.appendChild(lbl);
+      wrap.appendChild(sel);
+      host.appendChild(wrap);
+    }
+
+    if (!document.getElementById('sttLangSelect')) {
+      const wrap = document.createElement('span');
+      wrap.style.cssText = 'display:inline-flex;align-items:center;gap:3px;font-size:11px;';
+      const lbl = document.createElement('label');
+      lbl.htmlFor = 'sttLangSelect';
+      lbl.textContent = 'STT:';
+      const sel = document.createElement('select');
+      sel.id = 'sttLangSelect';
+      sel.style.cssText = 'padding:2px 4px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#e2e8f0;font-size:11px;';
+      sel.onchange = () => {
+        sttLang = sel.value;
+        if (recognition) recognition.lang = sttLang;
+        if (micTestActive) runMicTest();
+        if (optStt && micEnabled && currentView === 'game' && !levelSubmitted && !welcomeGateActive) {
+          startContinuousMic(true);
+        }
+      };
+      wrap.appendChild(lbl);
+      wrap.appendChild(sel);
+      host.appendChild(wrap);
+    }
+
+    populateDeviceVoiceSelectors();
+  }
+
+  function populateDeviceVoiceSelectors() {
+    const ttsSel = document.getElementById('ttsLangSelect');
+    const sttSel = document.getElementById('sttLangSelect');
+    if (!ttsSel || !sttSel) return;
+
+    const voiceLangs = Array.from(new Set(
+      (cachedVoices || [])
+        .map(v => (v.lang || '').trim())
+        .filter(Boolean)
+    )).sort((a, b) => a.localeCompare(b));
+
+    const ttsOptions = voiceLangs.length
+      ? voiceLangs
+      : ['en-IN', 'ta-IN', 'en-US'];
+
+    const sttOptions = Array.from(new Set([
+      ...voiceLangs.filter(l => /^(en|ta|hi|te|kn|ml)/i.test(l)),
+      ...COMMON_STT_LANGS
+    ])).sort((a, b) => a.localeCompare(b));
+
+    const prevTts = ttsLang;
+    ttsSel.innerHTML = '';
+    ttsOptions.forEach(code => {
+      const opt = document.createElement('option');
+      opt.value = code;
+      opt.textContent = code;
+      if (code.toLowerCase() === prevTts.toLowerCase()) opt.selected = true;
+      ttsSel.appendChild(opt);
+    });
+    if (!ttsSel.value && ttsSel.options.length) ttsSel.selectedIndex = 0;
+    ttsLang = ttsSel.value || prevTts;
+
+    const prevStt = sttLang;
+    sttSel.innerHTML = '';
+    sttOptions.forEach(code => {
+      const opt = document.createElement('option');
+      opt.value = code;
+      opt.textContent = code;
+      if (code.toLowerCase() === prevStt.toLowerCase()) opt.selected = true;
+      sttSel.appendChild(opt);
+    });
+    if (!sttSel.value && sttSel.options.length) sttSel.selectedIndex = 0;
+    sttLang = sttSel.value || prevStt;
+  }
 
   function clearFallbackTimer(key) {
     if (kbFallbackTimers.has(key)) {
@@ -917,12 +1016,12 @@
     try {
       pauseMicForTts();
       window.speechSynthesis.cancel();
-      const targetLang = lang === 'en' ? 'en-IN' : 'ta-IN';
+      const targetLang = ttsLang || (lang === 'en' ? 'en-IN' : 'ta-IN');
       const utter = new SpeechSynthesisUtterance(getWelcomeText());
       utter.lang = targetLang;
       const v = pickVoice(targetLang);
       if (v) utter.voice = v;
-      utter.rate = 1.0;
+      utter.rate = 1.05;
       const done = () => {
         if (ttsWatchdogTimer) { clearTimeout(ttsWatchdogTimer); ttsWatchdogTimer = null; }
         isTtsSpeaking = false;
@@ -962,9 +1061,9 @@
     stopMicTest();
 
     const rec = new SR();
-    rec.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
+    rec.lang = sttLang || (lang === 'en' ? 'en-IN' : 'ta-IN');
     rec.interimResults = true;
-    rec.maxAlternatives = 3;
+    rec.maxAlternatives = 5;
     micTestRec = rec;
     micTestActive = true;
     micTestResultText = lang === 'en' ? 'Speak a number...' : 'ஒரு எண்ணைச் சொல்லவும்...';
@@ -972,8 +1071,13 @@
 
     rec.onresult = (event) => {
       const latest = event.results[event.results.length - 1];
-      const raw = latest[0].transcript.trim();
-      const digits = extractSpokenDigits(raw);
+      let raw = latest[0].transcript.trim();
+      let digits = '';
+      for (let i = 0; i < latest.length; i++) {
+        const alt = latest[i].transcript.trim();
+        const candidate = extractSpokenDigits(alt);
+        if (candidate) { digits = candidate; raw = alt; break; }
+      }
       micTestResultText = digits
         ? (lang === 'en' ? `Heard: "${raw}" → ${digits}` : `கேட்டது: "${raw}" → ${digits}`)
         : (lang === 'en' ? `Heard: "${raw}"` : `கேட்டது: "${raw}"`);
@@ -1130,6 +1234,8 @@
     document.getElementById('btnHint').classList.toggle('hidden', !isGame);
     document.getElementById('modeChecks').classList.toggle('hidden', !isGame);
     document.getElementById('btnLogout').classList.toggle('hidden', isAuth);
+
+    ensureTopBarVoiceSelectors();
 
     if (isGame) {
       const cfg = LEVEL_CONFIG[currentLevel];
@@ -2144,9 +2250,59 @@
     }
   }
 
-  // --- Speech Recognition ---
+  // --- Speech Recognition (Fast Path) ---
   let micRunning = false;
   let micRestartTimer = null;
+
+  const ZERO_SET = new Set([
+    'zero', 'jero', 'cyber', 'hero', 'oh', 'o', 'naught', 'nil',
+    'poojyam', 'poochiyam', 'poojjiyam', 'pujyam', 'suli', 'sooliyam', 'suniyam',
+    'பூஜ்யம்', 'பூஜ்ஜியம்', 'பூச்சியம்', 'சுழி', 'சூனியம்', 'பூஜ்ஜிய', 'பூச்சிய'
+  ]);
+
+  const UNITS_MAP = {
+    'one': 1, 'won': 1, 'on': 1, 'two': 2, 'to': 2, 'too': 2, 'tu': 2,
+    'three': 3, 'tree': 3, 'free': 3, 'four': 4, 'for': 4, 'fore': 4,
+    'five': 5, 'hive': 5, 'fife': 5, 'six': 6, 'sex': 6, 'sicks': 6,
+    'seven': 7, 'savan': 7, 'eight': 8, 'ate': 8, 'eit': 8,
+    'nine': 9, 'nain': 9, 'line': 9, 'ten': 10, 'then': 10, 'den': 10,
+    'eleven': 11, 'twelve': 12, 'thirteen': 13, 'fourteen': 14, 'fifteen': 15,
+    'sixteen': 16, 'seventeen': 17, 'eighteen': 18, 'nineteen': 19,
+    'ஒன்று': 1, 'ஒன்னு': 1, 'ஒரு': 1, 'ஓர்': 1, 'ondru': 1, 'onnu': 1,
+    'இரண்டு': 2, 'ரெண்டு': 2, 'இரு': 2, 'irandu': 2, 'rendu': 2,
+    'மூன்று': 3, 'மூணு': 3, 'மு': 3, 'moondru': 3, 'moonu': 3,
+    'நான்கு': 4, 'நாலு': 4, 'நாங்கு': 4, 'naangu': 4, 'naalu': 4,
+    'ஐந்து': 5, 'அஞ்சு': 5, 'aindhu': 5, 'anju': 5,
+    'ஆறு': 6, 'aaru': 6, 'ஏழு': 7, 'ezhu': 7, 'எட்டு': 8, 'ettu': 8,
+    'ஒன்பது': 9, 'ஒம்போது': 9, 'onbadhu': 9, 'பத்து': 10, 'paththu': 10,
+    'பதினொன்று': 11, 'பதினொன்னு': 11, 'பதின்னொன்று': 11,
+    'பன்னிரண்டு': 12, 'பன்னெண்டு': 12, 'பனிரண்டு': 12,
+    'பதின்மூன்று': 13, 'பதிமூன்று': 13, 'பதிமூணு': 13,
+    'பதினான்கு': 14, 'பதிநாலு': 14, 'பதினாங்கு': 14,
+    'பதினைந்து': 15, 'பதினஞ்சு': 15, 'பதினாறு': 16, 'பதினேழு': 17,
+    'பதினெட்டு': 18, 'பத்தொன்பது': 19, 'பத்தொம்போது': 19
+  };
+
+  const TENS_MAP = {
+    'twenty': 20, 'thirty': 30, 'forty': 40, 'fifty': 50,
+    'sixty': 60, 'seventy': 70, 'eighty': 80, 'ninety': 90,
+    'இருபது': 20, 'இருபத்து': 20, 'இருபத்தி': 20,
+    'முப்பது': 30, 'முப்பத்து': 30, 'முப்பத்தி': 30,
+    'நாற்பது': 40, 'நாப்பத்து': 40, 'நாற்பத்து': 40, 'நாற்பத்தி': 40, 'நாப்பது': 40,
+    'ஐம்பது': 50, 'அம்பது': 50, 'ஐம்பத்து': 50, 'ஐம்பத்தி': 50, 'அம்பத்து': 50, 'அம்பத்தி': 50,
+    'அறுபது': 60, 'அறுபத்து': 60, 'அறுபத்தி': 60,
+    'எழுபது': 70, 'எழுபத்து': 70, 'எழுபத்தி': 70,
+    'எண்பது': 80, 'எம்பது': 80, 'எண்பத்து': 80, 'எண்பத்தி': 80, 'எம்பத்து': 80, 'எம்பத்தி': 80,
+    'தொண்ணூறு': 90, 'தொண்ணூற்று': 90, 'தொண்ணூத்தி': 90, 'தொன்னூறு': 90, 'தொன்னூற்று': 90
+  };
+
+  const HUNDREDS_MAP = {
+    'hundred': 100, 'onehundred': 100, 'ahundred': 100,
+    'நூறு': 100, 'நூற்றி': 100, 'நூற்று': 100, 'ஒருநூறு': 100,
+    'இருநூறு': 200, 'இருநூற்று': 200, 'இருநூற்றி': 200, 'இரண்டுநூறு': 200, 'ரெண்டுநூறு': 200,
+    'முந்நூறு': 300, 'முன்னூறு': 300, 'முந்நூற்று': 300, 'முன்னூற்று': 300, 'முந்நூற்றி': 300, 'மூன்றுநூறு': 300, 'மூணுநூறு': 300,
+    'நானூறு': 400, 'நாநூறு': 400, 'நானூற்று': 400, 'நானூற்றி': 400, 'நான்குநூறு': 400, 'நாலுநூறு': 400
+  };
 
   function stopRecognitionCompletely() {
     if (micRestartTimer) { clearTimeout(micRestartTimer); micRestartTimer = null; }
@@ -2169,60 +2325,10 @@
     s = s.replace(/[^a-z\u0B80-\u0BFF\s-]/g, ' ').replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
     const compact = s.replace(/\s+/g, '');
 
-    const zeroSet = [
-      'zero', 'jero', 'cyber', 'hero', 'oh', 'o', 'naught', 'nil',
-      'poojyam', 'poochiyam', 'poojjiyam', 'pujyam', 'suli', 'sooliyam', 'suniyam',
-      'பூஜ்யம்', 'பூஜ்ஜியம்', 'பூச்சியம்', 'சுழி', 'சூனியம்', 'பூஜ்ஜிய', 'பூச்சிய'
-    ];
-    if (zeroSet.some(z => compact === z || s.split(' ').includes(z))) return '0';
-
-    const units = {
-      'one': 1, 'won': 1, 'on': 1, 'two': 2, 'to': 2, 'too': 2, 'tu': 2,
-      'three': 3, 'tree': 3, 'free': 3, 'four': 4, 'for': 4, 'fore': 4,
-      'five': 5, 'hive': 5, 'fife': 5, 'six': 6, 'sex': 6, 'sicks': 6,
-      'seven': 7, 'savan': 7, 'eight': 8, 'ate': 8, 'eit': 8,
-      'nine': 9, 'nain': 9, 'line': 9, 'ten': 10, 'then': 10, 'den': 10,
-      'eleven': 11, 'twelve': 12, 'thirteen': 13, 'fourteen': 14, 'fifteen': 15,
-      'sixteen': 16, 'seventeen': 17, 'eighteen': 18, 'nineteen': 19,
-      'ஒன்று': 1, 'ஒன்னு': 1, 'ஒரு': 1, 'ஓர்': 1, 'ondru': 1, 'onnu': 1,
-      'இரண்டு': 2, 'ரெண்டு': 2, 'இரு': 2, 'irandu': 2, 'rendu': 2,
-      'மூன்று': 3, 'மூணு': 3, 'மு': 3, 'moondru': 3, 'moonu': 3,
-      'நான்கு': 4, 'நாலு': 4, 'நாங்கு': 4, 'naangu': 4, 'naalu': 4,
-      'ஐந்து': 5, 'அஞ்சு': 5, 'aindhu': 5, 'anju': 5,
-      'ஆறு': 6, 'aaru': 6, 'ஏழு': 7, 'ezhu': 7, 'எட்டு': 8, 'ettu': 8,
-      'ஒன்பது': 9, 'ஒம்போது': 9, 'onbadhu': 9, 'பத்து': 10, 'paththu': 10,
-      'பதினொன்று': 11, 'பதினொன்னு': 11, 'பதின்னொன்று': 11,
-      'பன்னிரண்டு': 12, 'பன்னெண்டு': 12, 'பனிரண்டு': 12,
-      'பதின்மூன்று': 13, 'பதிமூன்று': 13, 'பதிமூணு': 13,
-      'பதினான்கு': 14, 'பதிநாலு': 14, 'பதினாங்கு': 14,
-      'பதினைந்து': 15, 'பதினஞ்சு': 15, 'பதினாறு': 16, 'பதினேழு': 17,
-      'பதினெட்டு': 18, 'பத்தொன்பது': 19, 'பத்தொம்போது': 19
-    };
-
-    const tens = {
-      'twenty': 20, 'thirty': 30, 'forty': 40, 'fifty': 50,
-      'sixty': 60, 'seventy': 70, 'eighty': 80, 'ninety': 90,
-      'இருபது': 20, 'இருபத்து': 20, 'இருபத்தி': 20,
-      'முப்பது': 30, 'முப்பத்து': 30, 'முப்பத்தி': 30,
-      'நாற்பது': 40, 'நாப்பத்து': 40, 'நாற்பத்து': 40, 'நாற்பத்தி': 40, 'நாப்பது': 40,
-      'ஐம்பது': 50, 'அம்பது': 50, 'ஐம்பத்து': 50, 'ஐம்பத்தி': 50, 'அம்பத்து': 50, 'அம்பத்தி': 50,
-      'அறுபது': 60, 'அறுபத்து': 60, 'அறுபத்தி': 60,
-      'எழுபது': 70, 'எழுபத்து': 70, 'எழுபத்தி': 70,
-      'எண்பது': 80, 'எம்பது': 80, 'எண்பத்து': 80, 'எண்பத்தி': 80, 'எம்பத்து': 80, 'எம்பத்தி': 80,
-      'தொண்ணூறு': 90, 'தொண்ணூற்று': 90, 'தொண்ணூத்தி': 90, 'தொன்னூறு': 90, 'தொன்னூற்று': 90
-    };
-
-    const hundredsExact = {
-      'hundred': 100, 'onehundred': 100, 'ahundred': 100,
-      'நூறு': 100, 'நூற்றி': 100, 'நூற்று': 100, 'ஒருநூறு': 100,
-      'இருநூறு': 200, 'இருநூற்று': 200, 'இருநூற்றி': 200, 'இரண்டுநூறு': 200, 'ரெண்டுநூறு': 200,
-      'முந்நூறு': 300, 'முன்னூறு': 300, 'முந்நூற்று': 300, 'முன்னூற்று': 300, 'முந்நூற்றி': 300, 'மூன்றுநூறு': 300, 'மூணுநூறு': 300,
-      'நானூறு': 400, 'நாநூறு': 400, 'நானூற்று': 400, 'நானூற்றி': 400, 'நான்குநூறு': 400, 'நாலுநூறு': 400
-    };
-
-    if (compact in units) return String(units[compact]);
-    if (compact in tens) return String(tens[compact]);
-    if (compact in hundredsExact) return String(hundredsExact[compact]);
+    if (ZERO_SET.has(compact) || s.split(' ').some(w => ZERO_SET.has(w))) return '0';
+    if (compact in UNITS_MAP) return String(UNITS_MAP[compact]);
+    if (compact in TENS_MAP) return String(TENS_MAP[compact]);
+    if (compact in HUNDREDS_MAP) return String(HUNDREDS_MAP[compact]);
 
     const parseCompoundTamil = (word) => {
       let total = 0;
@@ -2237,14 +2343,14 @@
         if (rest.startsWith(k)) { total += v; rest = rest.slice(k.length).trim(); break; }
       }
       if (!rest) return total > 0 ? total : null;
-      if (rest in units) return total + units[rest];
-      if (rest in tens) return total + tens[rest];
-      const tKeys = Object.keys(tens).filter(k => /[\u0B80-\u0BFF]/.test(k)).sort((a, b) => b.length - a.length);
+      if (rest in UNITS_MAP) return total + UNITS_MAP[rest];
+      if (rest in TENS_MAP) return total + TENS_MAP[rest];
+      const tKeys = Object.keys(TENS_MAP).filter(k => /[\u0B80-\u0BFF]/.test(k)).sort((a, b) => b.length - a.length);
       for (const tk of tKeys) {
-        if (rest.startsWith(tk)) { total += tens[tk]; rest = rest.slice(tk.length).trim(); break; }
+        if (rest.startsWith(tk)) { total += TENS_MAP[tk]; rest = rest.slice(tk.length).trim(); break; }
       }
       if (!rest) return total > 0 ? total : null;
-      if (rest in units) return total + units[rest];
+      if (rest in UNITS_MAP) return total + UNITS_MAP[rest];
       return null;
     };
 
@@ -2260,9 +2366,9 @@
       if (t === 'hundred' || t === 'நூறு' || t === 'நூற்று' || t === 'நூற்றி') {
         total = (total === 0 ? 1 : total) * 100;
         matched = true;
-      } else if (t in hundredsExact) { total += hundredsExact[t]; matched = true; }
-      else if (t in tens) { total += tens[t]; matched = true; }
-      else if (t in units) { total += units[t]; matched = true; }
+      } else if (t in HUNDREDS_MAP) { total += HUNDREDS_MAP[t]; matched = true; }
+      else if (t in TENS_MAP) { total += TENS_MAP[t]; matched = true; }
+      else if (t in UNITS_MAP) { total += UNITS_MAP[t]; matched = true; }
     }
     return matched ? String(total) : '';
   }
@@ -2280,7 +2386,7 @@
       return;
     }
 
-    const targetLang = lang === 'en' ? 'en-IN' : 'ta-IN';
+    const targetLang = sttLang || (lang === 'en' ? 'en-IN' : 'ta-IN');
     if (recognition && !forceRestart) {
       recognition.lang = targetLang;
       micEnabled = true;
@@ -2297,7 +2403,7 @@
     const rec = new SR();
     rec.continuous = !isAndroidOrTouch();
     rec.interimResults = true;
-    rec.maxAlternatives = 3;
+    rec.maxAlternatives = 5;
     rec.lang = targetLang;
     recognition = rec;
 
@@ -2347,7 +2453,8 @@
       const activeVinp = document.getElementById(`vinp-${activeCol}-${r}`);
       if (activeVinp && !activeVinp.disabled) {
         activeVinp.value = spokenNum;
-        const shouldCheck = latest.isFinal || Number(spokenNum) === correct || spokenNum.length >= expectedStr.length;
+        const exactFastMatch = Number(spokenNum) === correct;
+        const shouldCheck = latest.isFinal || exactFastMatch || spokenNum.length >= expectedStr.length;
         handleInputValue(activeCol, r, mult, spokenNum, shouldCheck, 'voice');
       }
     };
@@ -2360,7 +2467,7 @@
           if (optStt && micEnabled && !ttsMutedMic && !isTtsSpeaking && !welcomeGateActive && !micTestActive && currentView === 'game' && !levelSubmitted && !timeExpired) {
             try { rec.start(); } catch (e) {}
           }
-        }, 40);
+        }, 20);
       }
       syncMicReadyVisuals();
     };
@@ -2411,9 +2518,11 @@
     syncMicReadyVisuals();
   }
 
-  let cachedVoices = [];
   function loadVoices() {
-    if ('speechSynthesis' in window) cachedVoices = window.speechSynthesis.getVoices() || [];
+    if ('speechSynthesis' in window) {
+      cachedVoices = window.speechSynthesis.getVoices() || [];
+      populateDeviceVoiceSelectors();
+    }
   }
   if ('speechSynthesis' in window) {
     loadVoices();
@@ -2466,7 +2575,7 @@
     try {
       pauseMicForTts();
       window.speechSynthesis.cancel();
-      const targetLang = lang === 'en' ? 'en-IN' : 'ta-IN';
+      const targetLang = ttsLang || (lang === 'en' ? 'en-IN' : 'ta-IN');
       const text = lang === 'en'
         ? `${multiplier} times ${table} equals ${answer}`
         : `${multiplier} பெருக்கல் ${table} சமம் ${answer}`;
@@ -2474,7 +2583,7 @@
       utter.lang = targetLang;
       const v = pickVoice(targetLang);
       if (v) utter.voice = v;
-      utter.rate = 1.05;
+      utter.rate = 1.1;
       utter.onstart = pauseMicForTts;
       utter.onend = finishOnce;
       utter.onerror = finishOnce;
@@ -2495,6 +2604,9 @@
 
   function toggleLang() {
     lang = lang === 'en' ? 'ta' : 'en';
+    ttsLang = lang === 'en' ? 'en-IN' : 'ta-IN';
+    sttLang = lang === 'en' ? 'en-IN' : 'ta-IN';
+    populateDeviceVoiceSelectors();
     document.getElementById('btnLang').textContent = lang === 'en' ? 'தமிழ்' : 'English';
     document.getElementById('lblHint').textContent = lang === 'en' ? 'Dots' : 'புள்ளி';
     const vsLbl = document.getElementById('lblVoiceSetup');
@@ -2521,7 +2633,7 @@
       updateSubmitButtonUI();
       renderBoard();
       if (optStt && micEnabled && !welcomeGateActive && !micTestActive) startContinuousMic(true);
-      else if (recognition) recognition.lang = lang === 'en' ? 'en-IN' : 'ta-IN';
+      else if (recognition) recognition.lang = sttLang;
       focusCurrentRow();
     } else if (currentView === 'lobby') {
       document.getElementById('uiTitle').textContent = lang === 'en' ? 'Multiplication Rocket' : 'பெருக்கல் ராக்கெட்';
@@ -2550,6 +2662,7 @@
     }
     const voices = window.speechSynthesis.getVoices() || [];
     cachedVoices = voices;
+    populateDeviceVoiceSelectors();
     const hasEnIn = voices.some(v => v.lang.toLowerCase().startsWith('en'));
     const hasTaIn = voices.some(v => v.lang.toLowerCase().startsWith('ta'));
     const exactEnIn = voices.some(v => v.lang.toLowerCase() === 'en-in');
@@ -2572,6 +2685,8 @@
   }
 
   window.onload = async function () {
+    loadVoices();
+    ensureTopBarVoiceSelectors();
     const saved = loadSession();
     if (saved && saved.email && saved.sessionToken) {
       session = saved;
