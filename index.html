@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Multiplication Rocket — 4 Levels (OTP v26)</title>
+  <title>Multiplication Rocket — 4 Levels (OTP v27)</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -511,6 +511,63 @@
       border: 1px solid rgba(255, 255, 255, 0.08);
     }
 
+
+    /* Floating numeric keyboard in game area (bottom-right) */
+    .floating-kb {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 900;
+      background: rgba(15, 23, 42, 0.96);
+      border: 2px solid var(--accent);
+      border-radius: 16px;
+      padding: 10px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+      display: grid;
+      grid-template-columns: repeat(3, 56px);
+      gap: 6px;
+      backdrop-filter: blur(6px);
+    }
+    .kb-btn {
+      height: 48px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 10px;
+      background: var(--panel-light);
+      color: var(--text);
+      font-size: 1.25rem;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.06s ease, background 0.1s ease;
+    }
+    .kb-btn:active {
+      transform: scale(0.94);
+      background: var(--accent);
+      color: #0f172a;
+    }
+    .kb-btn.kb-del {
+      background: rgba(239, 68, 68, 0.28);
+      border-color: var(--danger);
+      color: #fecaca;
+    }
+    .kb-btn.kb-enter {
+      background: var(--success);
+      border-color: var(--success);
+      color: #052e16;
+      font-size: 1.1rem;
+    }
+    .kb-btn.kb-wide {
+      grid-column: span 2;
+    }
+    .floating-kb.collapsed {
+      display: flex;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
     @media (max-width: 720px) {
       .levels-grid, .level-stats-bar { grid-template-columns: 1fr 1fr; }
       html, body { overflow-y: auto; }
@@ -594,11 +651,25 @@
   </main>
 
   <main class="columns-grid hidden" id="gameView"></main>
+  <div id="floatingKb" class="floating-kb hidden" aria-label="Floating Numeric Keyboard">
+    <button type="button" class="kb-btn" onclick="kbPress('1')">1</button>
+    <button type="button" class="kb-btn" onclick="kbPress('2')">2</button>
+    <button type="button" class="kb-btn" onclick="kbPress('3')">3</button>
+    <button type="button" class="kb-btn" onclick="kbPress('4')">4</button>
+    <button type="button" class="kb-btn" onclick="kbPress('5')">5</button>
+    <button type="button" class="kb-btn" onclick="kbPress('6')">6</button>
+    <button type="button" class="kb-btn" onclick="kbPress('7')">7</button>
+    <button type="button" class="kb-btn" onclick="kbPress('8')">8</button>
+    <button type="button" class="kb-btn" onclick="kbPress('9')">9</button>
+    <button type="button" class="kb-btn kb-del" onclick="kbBackspace()" title="Backspace">⌫</button>
+    <button type="button" class="kb-btn" onclick="kbPress('0')">0</button>
+    <button type="button" class="kb-btn kb-enter" onclick="kbEnter()" title="Enter">↵</button>
+  </div>
 </div>
 
 <script>
   const API_URL = 'https://script.google.com/macros/s/AKfycbz1NZ8ERJ2NEyLBX8X6pZNrf494LTJzIfC21GdOOr-0iPS3LlBHEjqRswrWoCTgPKEz/exec';
-  const SESSION_KEY = 'mr_otp_session_v26';
+  const SESSION_KEY = 'mr_otp_session_v27';
   const LEVEL_PLAY_LIMIT_SEC = 30 * 60;
   const VOICE_EXTRA_DELAY_MS = 0;
   const MIC_TO_KEY_FALLBACK_MS = 2000;
@@ -869,6 +940,58 @@
     };
   }
 
+
+  // --- Floating Keyboard Handlers ---
+  function getActiveKbTarget() {
+    if (currentView !== 'game' || levelSubmitted || timeExpired) return null;
+    const state = colState[activeCol];
+    if (!state) return null;
+    const keyInp = document.getElementById(`inp-${activeCol}-${activeRowIdx}`);
+    const voiceInp = document.getElementById(`vinp-${activeCol}-${activeRowIdx}`);
+    if (optKey && state.status[activeRowIdx] !== 'correct' && keyInp && !keyInp.disabled) {
+      return { el: keyInp, source: 'typed' };
+    }
+    if (optStt && state.voiceStatus[activeRowIdx] !== 'correct' && voiceInp && !voiceInp.disabled) {
+      if (micBoxKbAllowedRowKey === rowKey(activeCol, activeRowIdx)) {
+        return { el: voiceInp, source: 'voice_key' };
+      }
+      // Allow floating KB to act as instant fallback inside Mic box once Key is done
+      micBoxKbAllowedRowKey = rowKey(activeCol, activeRowIdx);
+      voiceInp.readOnly = false;
+      voiceInp.classList.remove('mic-ready');
+      voiceInp.classList.add('kb-fallback');
+      return { el: voiceInp, source: 'voice_key' };
+    }
+    return null;
+  }
+
+  function kbPress(digit) {
+    const target = getActiveKbTarget();
+    if (!target) return;
+    const mult = COLUMNS[activeCol].start + activeRowIdx;
+    const nextVal = String(target.el.value || '') + String(digit);
+    target.el.value = nextVal;
+    target.el.focus({ preventScroll: true });
+    handleInputValue(activeCol, activeRowIdx, mult, nextVal, false, target.source);
+  }
+
+  function kbBackspace() {
+    const target = getActiveKbTarget();
+    if (!target) return;
+    const mult = COLUMNS[activeCol].start + activeRowIdx;
+    const nextVal = String(target.el.value || '').slice(0, -1);
+    target.el.value = nextVal;
+    target.el.focus({ preventScroll: true });
+    handleInputValue(activeCol, activeRowIdx, mult, nextVal, false, target.source);
+  }
+
+  function kbEnter() {
+    const target = getActiveKbTarget();
+    if (!target) return;
+    const mult = COLUMNS[activeCol].start + activeRowIdx;
+    handleInputValue(activeCol, activeRowIdx, mult, String(target.el.value || ''), true, target.source);
+  }
+
   // --- Views & Auth ---
   function setView(view) {
     currentView = view;
@@ -882,6 +1005,8 @@
     document.getElementById('btnSubmitLevel').classList.toggle('hidden', !isGame);
     document.getElementById('modeChecks').classList.toggle('hidden', !isGame);
     document.getElementById('btnLogout').classList.toggle('hidden', view === 'auth');
+    const fkb = document.getElementById('floatingKb');
+    if (fkb) fkb.classList.toggle('hidden', !isGame);
     ensureTopBarVoiceSelectors();
     const cfg = LEVEL_CONFIG[currentLevel];
     document.getElementById('uiTitle').textContent = isGame
